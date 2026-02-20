@@ -1,0 +1,29 @@
+@using Scribe.Shared.Models
+
+<span class="badge @BadgeClass">@Label</span>
+
+@code {
+    [Parameter, EditorRequired] public StepStatus Status { get; set; }
+
+    private string Label => Status switch
+    {
+        StepStatus.Pending   => "In Attesa",
+        StepStatus.Running   => "In Esecuzione",
+        StepStatus.Completed => "Completato",
+        StepStatus.Blocked   => "Bloccato",
+        StepStatus.Failed    => "Fallito",
+        StepStatus.Skipped   => "Saltato",
+        _                    => "?"
+    };
+
+    private string BadgeClass => Status switch
+    {
+        StepStatus.Pending   => "bg-secondary",
+        StepStatus.Running   => "bg-primary",
+        StepStatus.Completed => "bg-success",
+        StepStatus.Blocked   => "bg-warning text-dark",
+        StepStatus.Failed    => "bg-danger",
+        StepStatus.Skipped   => "bg-light text-dark border",
+        _                    => "bg-secondary"
+    };
+}

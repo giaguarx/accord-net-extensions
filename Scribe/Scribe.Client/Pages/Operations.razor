@@ -1,0 +1,373 @@
+@page "/operations"
+@page "/operations/{OperationId:int}"
+@inject ScribeApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Operazioni – Scribe</PageTitle>
+
+<h1>Gestione Operazioni</h1>
+
+<ul class="nav nav-tabs mb-4">
+    <li class="nav-item">
+        <button class="nav-link @(_tab == "list" ? "active" : "")" @onclick='() => _tab = "list"'>
+            Lista Operazioni
+        </button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link @(_tab == "new" ? "active" : "")" @onclick='() => _tab = "new"'>
+            + Nuova Operazione
+        </button>
+    </li>
+    @if (_selectedOp is not null)
+    {
+        <li class="nav-item">
+            <button class="nav-link active">
+                Dettaglio: @_selectedOp.Name
+            </button>
+        </li>
+    }
+</ul>
+
+@if (_tab == "list")
+{
+    <!-- Filter bar -->
+    <div class="d-flex gap-3 mb-3 align-items-end flex-wrap">
+        <div>
+            <label class="form-label small">Da</label>
+            <input type="date" class="form-control form-control-sm" @bind="_filterFrom" />
+        </div>
+        <div>
+            <label class="form-label small">A</label>
+            <input type="date" class="form-control form-control-sm" @bind="_filterTo" />
+        </div>
+        <div>
+            <label class="form-label small">Stato</label>
+            <select class="form-select form-select-sm" @bind="_filterStatus">
+                <option value="">Tutti</option>
+                <option value="0">Pianificata</option>
+                <option value="1">In Esecuzione</option>
+                <option value="2">Completata</option>
+                <option value="3">Fallita</option>
+                <option value="4">Interrotta</option>
+            </select>
+        </div>
+        <button class="btn btn-outline-primary btn-sm" @onclick="LoadOperationsAsync">Filtra</button>
+    </div>
+
+    @if (_loadingOps)
+    {
+        <div>Caricamento...</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead class="table-dark">
+                    <tr>
+                        <th>ID</th>
+                        <th>Nome</th>
+                        <th>Agente</th>
+                        <th>Stato</th>
+                        <th>Step</th>
+                        <th>Creata</th>
+                        <th>Azioni</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (_operations == null || _operations.Count == 0)
+                    {
+                        <tr><td colspan="7" class="text-center text-muted py-4">Nessuna operazione trovata</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var op in _operations)
+                        {
+                            <tr>
+                                <td><code>#@op.Id</code></td>
+                                <td>
+                                    <button class="btn btn-link p-0" @onclick="() => SelectOp(op)">
+                                        @op.Name
+                                    </button>
+                                </td>
+                                <td><code>@op.AgentCode</code></td>
+                                <td><OperationStatusBadge Status="@op.Status" /></td>
+                                <td>
+                                    <span class="text-success">✓@op.CompletedSteps</span> /
+                                    <span>@op.TotalSteps</span>
+                                    @if (op.BlockedSteps > 0)
+                                    {
+                                        <span class="text-warning ms-1">⚠@op.BlockedSteps blocchi</span>
+                                    }
+                                </td>
+                                <td class="text-muted small">@op.CreatedAt.ToLocalTime().ToString("dd/MM/yy HH:mm")</td>
+                                <td>
+                                    @if (op.Status is OperationStatus.Scheduled or OperationStatus.Running)
+                                    {
+                                        <button class="btn btn-danger btn-sm"
+                                                @onclick="() => CancelOpAsync(op.Id)">
+                                            Stop
+                                        </button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@if (_tab == "new")
+{
+    <div class="card" style="max-width:700px">
+        <div class="card-body">
+            <h5 class="card-title">Nuova Operazione</h5>
+
+            @if (!string.IsNullOrWhiteSpace(_createError))
+            {
+                <div class="alert alert-danger">@_createError</div>
+            }
+
+            <div class="mb-3">
+                <label class="form-label">Nome Operazione *</label>
+                <input type="text" class="form-control" @bind="_newOp.Name" placeholder="Es. Inserimento ordini batch" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Descrizione</label>
+                <textarea class="form-control" rows="2" @bind="_newOp.Description"></textarea>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Agente *</label>
+                <select class="form-select" @bind="_newOp.AgentId">
+                    <option value="0">-- Seleziona agente --</option>
+                    @foreach (var ag in _availableAgents)
+                    {
+                        <option value="@ag.Id">@ag.Code – @ag.StatusLabel</option>
+                    }
+                </select>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Pianifica Esecuzione (opzionale)</label>
+                <input type="datetime-local" class="form-control" @bind="_scheduledAt" />
+            </div>
+
+            <hr />
+            <h6>Step dell'Operazione</h6>
+            <p class="text-muted small">Aggiungi gli step in sequenza, specificando i dati di input in formato JSON.</p>
+
+            @for (int i = 0; i < _newSteps.Count; i++)
+            {
+                var idx = i;
+                var step = _newSteps[idx];
+                <div class="card mb-2">
+                    <div class="card-body py-2 px-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong>Step @(idx + 1)</strong>
+                            <button class="btn btn-outline-danger btn-sm" @onclick="() => RemoveStep(idx)">✕</button>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label small">Azione *</label>
+                                <select class="form-select form-select-sm" @bind="step.AppActionId">
+                                    <option value="0">-- Seleziona azione --</option>
+                                    @foreach (var action in _actions)
+                                    {
+                                        <option value="@action.Id">@action.Name (@action.ReleaseCode)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small">Risultato Atteso</label>
+                                <input type="text" class="form-control form-control-sm"
+                                       @bind="step.ExpectedResult" placeholder="opzionale" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small">Dati di Input (JSON)</label>
+                                <textarea class="form-control form-control-sm font-monospace" rows="2"
+                                          @bind="step.InputData" placeholder='{"campo": "valore"}'></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            <button class="btn btn-outline-secondary btn-sm mb-3" @onclick="AddStep">+ Aggiungi Step</button>
+
+            <div class="d-flex gap-2">
+                <button class="btn btn-primary" @onclick="CreateOpAsync" disabled="@_creating">
+                    @(_creating ? "Creazione..." : "Crea e Avvia Operazione")
+                </button>
+                <button class="btn btn-outline-secondary" @onclick='() => _tab = "list"'>Annulla</button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_selectedOp is not null && _tab == "list")
+{
+    <div class="mt-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h4>Dettaglio: @_selectedOp.Name</h4>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="() => _selectedOp = null">Chiudi</button>
+        </div>
+        <div class="row mb-3">
+            <div class="col-auto"><strong>Agente:</strong> <code>@_selectedOp.AgentCode</code></div>
+            <div class="col-auto"><strong>Stato:</strong> <OperationStatusBadge Status="@_selectedOp.Status" /></div>
+            @if (_selectedOp.StartedAt.HasValue)
+            {
+                <div class="col-auto"><strong>Avvio:</strong> @_selectedOp.StartedAt.Value.ToLocalTime().ToString("dd/MM HH:mm")</div>
+            }
+            @if (_selectedOp.CompletedAt.HasValue)
+            {
+                <div class="col-auto"><strong>Fine:</strong> @_selectedOp.CompletedAt.Value.ToLocalTime().ToString("dd/MM HH:mm")</div>
+            }
+        </div>
+
+        <table class="table table-sm table-bordered">
+            <thead class="table-secondary">
+                <tr>
+                    <th>#</th>
+                    <th>Azione</th>
+                    <th>Stato</th>
+                    <th>Dati Input</th>
+                    <th>Risultato</th>
+                    <th>Codice Blocco</th>
+                    <th>Eseguito</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var step in _selectedOp.Steps)
+                {
+                    <tr class="@(step.Status == StepStatus.Blocked ? "table-warning" : step.Status == StepStatus.Failed ? "table-danger" : "")">
+                        <td>@step.OrderIndex</td>
+                        <td>@step.AppActionName</td>
+                        <td><StepStatusBadge Status="@step.Status" /></td>
+                        <td><code class="small">@step.InputData</code></td>
+                        <td class="small">@step.Result</td>
+                        <td>
+                            @if (!string.IsNullOrWhiteSpace(step.BlockCode))
+                            {
+                                <span class="badge bg-warning text-dark">@step.BlockCode</span>
+                            }
+                        </td>
+                        <td class="small text-muted">
+                            @step.ExecutedAt?.ToLocalTime().ToString("HH:mm:ss")
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter] public int? OperationId { get; set; }
+
+    private string _tab = "list";
+    private bool _loadingOps = true;
+    private bool _creating;
+    private string? _createError;
+
+    private List<OperationDto> _operations = new();
+    private List<AgentDto> _availableAgents = new();
+    private List<AppActionDto> _actions = new();
+    private OperationDto? _selectedOp;
+
+    // Filters
+    private DateTime? _filterFrom;
+    private DateTime? _filterTo;
+    private string _filterStatus = "";
+
+    // New operation form
+    private CreateOperationRequest _newOp = new();
+    private DateTime? _scheduledAt;
+    private List<CreateOperationStepRequest> _newSteps = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.WhenAll(LoadOperationsAsync(), LoadFormDataAsync());
+
+        if (OperationId.HasValue)
+        {
+            _selectedOp = _operations.FirstOrDefault(o => o.Id == OperationId.Value)
+                          ?? await Api.GetOperationAsync(OperationId.Value);
+        }
+
+        // Check if opened with ?tab=new from dashboard
+        var uri = new Uri(Nav.Uri);
+        if (uri.Query.Contains("tab=new")) _tab = "new";
+    }
+
+    private async Task LoadOperationsAsync()
+    {
+        _loadingOps = true;
+        OperationStatus? statusFilter = string.IsNullOrEmpty(_filterStatus)
+            ? null : (OperationStatus)int.Parse(_filterStatus);
+
+        _operations = await Api.GetOperationsAsync(_filterFrom, _filterTo, statusFilter) ?? new();
+        _loadingOps = false;
+    }
+
+    private async Task LoadFormDataAsync()
+    {
+        var agentsTask  = Api.GetAgentsAsync();
+        var actionsTask = Api.GetActiveActionsAsync();
+        await Task.WhenAll(agentsTask, actionsTask);
+
+        _availableAgents = (await agentsTask)?.Where(a => a.Status == AgentStatus.Available).ToList() ?? new();
+        _actions         = await actionsTask ?? new();
+    }
+
+    private void SelectOp(OperationDto op) => _selectedOp = op;
+
+    private void AddStep()
+    {
+        _newSteps.Add(new CreateOperationStepRequest
+        {
+            OrderIndex = _newSteps.Count + 1,
+            InputData  = "{}"
+        });
+    }
+
+    private void RemoveStep(int idx) => _newSteps.RemoveAt(idx);
+
+    private async Task CreateOpAsync()
+    {
+        _createError = null;
+
+        if (string.IsNullOrWhiteSpace(_newOp.Name)) { _createError = "Il nome è obbligatorio"; return; }
+        if (_newOp.AgentId == 0)                    { _createError = "Seleziona un agente"; return; }
+        if (_newSteps.Count == 0)                   { _createError = "Aggiungi almeno uno step"; return; }
+
+        _creating        = true;
+        _newOp.Steps     = _newSteps;
+        _newOp.ScheduledAt = _scheduledAt;
+
+        try
+        {
+            var created = await Api.CreateOperationAsync(_newOp);
+            _tab        = "list";
+            _newOp      = new();
+            _newSteps   = new();
+            _scheduledAt = null;
+            await LoadOperationsAsync();
+            if (created is not null) _selectedOp = created;
+        }
+        catch (Exception ex)
+        {
+            _createError = ex.Message;
+        }
+        _creating = false;
+    }
+
+    private async Task CancelOpAsync(int id)
+    {
+        try
+        {
+            await Api.CancelOperationAsync(id);
+            await LoadOperationsAsync();
+        }
+        catch { }
+    }
+}

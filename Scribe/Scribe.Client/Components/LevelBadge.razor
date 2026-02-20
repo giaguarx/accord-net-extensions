@@ -1,0 +1,16 @@
+@using Scribe.Shared.Models
+
+<span class="badge @BadgeClass">@Level</span>
+
+@code {
+    [Parameter, EditorRequired] public LogLevel Level { get; set; }
+
+    private string BadgeClass => Level switch
+    {
+        LogLevel.Debug   => "bg-light text-dark border",
+        LogLevel.Info    => "bg-info text-dark",
+        LogLevel.Warning => "bg-warning text-dark",
+        LogLevel.Error   => "bg-danger",
+        _                => "bg-secondary"
+    };
+}

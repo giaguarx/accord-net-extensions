@@ -1,0 +1,25 @@
+@using Scribe.Shared.Models
+
+<span class="badge @BadgeClass">@Label</span>
+
+@code {
+    [Parameter, EditorRequired] public AgentStatus Status { get; set; }
+
+    private string Label => Status switch
+    {
+        AgentStatus.Available => "Disponibile",
+        AgentStatus.Active    => "Attivo",
+        AgentStatus.Blocked   => "Bloccato",
+        AgentStatus.Error     => "Errore",
+        _                     => "?"
+    };
+
+    private string BadgeClass => Status switch
+    {
+        AgentStatus.Available => "bg-success",
+        AgentStatus.Active    => "bg-primary",
+        AgentStatus.Blocked   => "bg-warning text-dark",
+        AgentStatus.Error     => "bg-danger",
+        _                     => "bg-secondary"
+    };
+}

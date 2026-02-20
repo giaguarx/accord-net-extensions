@@ -1,0 +1,212 @@
+@page "/"
+@inject ScribeApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Dashboard – Scribe</PageTitle>
+
+<h1>Dashboard Agenti</h1>
+
+@if (_loading)
+{
+    <div class="loading-spinner">Caricamento...</div>
+}
+else
+{
+    <!-- Pool size -->
+    <div class="card mb-4">
+        <div class="card-header">
+            <strong>Pool di Agenti</strong>
+        </div>
+        <div class="card-body d-flex align-items-center gap-3">
+            <label for="poolSize" class="form-label mb-0">Dimensione pool:</label>
+            <input id="poolSize" type="number" min="0" max="99"
+                   class="form-control w-auto"
+                   @bind="_newPoolSize" />
+            <button class="btn btn-primary" @onclick="ApplyPoolSizeAsync"
+                    disabled="@_poolBusy">
+                @(_poolBusy ? "Applicazione..." : "Applica")
+            </button>
+            @if (!string.IsNullOrWhiteSpace(_poolError))
+            {
+                <span class="text-danger">@_poolError</span>
+            }
+        </div>
+    </div>
+
+    <!-- Bulk action buttons -->
+    @if (_selectedIds.Count > 0)
+    {
+        <div class="alert alert-secondary d-flex gap-2 align-items-center mb-3">
+            <strong>@_selectedIds.Count agente/i selezionato/i:</strong>
+
+            @if (CanAssignOperation)
+            {
+                <button class="btn btn-success btn-sm" @onclick="() => Nav.NavigateTo($"/operations/new?agents={SelectedAgentsQuery}")">
+                    ▶ Assegna Operazione
+                </button>
+            }
+            @if (CanStop)
+            {
+                <button class="btn btn-warning btn-sm" @onclick="StopSelectedAsync">
+                    ⏹ Stop Operazione
+                </button>
+            }
+            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Nav.NavigateTo($"/agent-logs?agentId={_selectedIds.First()}")">
+                📋 Vedi Log
+            </button>
+        </div>
+    }
+
+    <!-- Agent table -->
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th style="width:40px">
+                        <input type="checkbox" @onchange="ToggleSelectAll"
+                               checked="@AllSelected" />
+                    </th>
+                    <th>Codice</th>
+                    <th>Stato</th>
+                    <th>Operazione Corrente</th>
+                    <th>Blocchi Totali</th>
+                    <th>Aggiornato</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_agents == null || _agents.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-4">Nessun agente nel pool</td></tr>
+                }
+                else
+                {
+                    @foreach (var agent in _agents)
+                    {
+                        <tr class="@(agent.Status == AgentStatus.Error ? "table-danger" : "")">
+                            <td>
+                                <input type="checkbox"
+                                       checked="@_selectedIds.Contains(agent.Id)"
+                                       @onchange="e => ToggleSelect(agent.Id, (bool)e.Value!)" />
+                            </td>
+                            <td><code class="fs-6">@agent.Code</code></td>
+                            <td><StatusBadge Status="@agent.Status" /></td>
+                            <td>
+                                @if (agent.Status == AgentStatus.Active && agent.CurrentOperationId.HasValue)
+                                {
+                                    <a href="/operations/@agent.CurrentOperationId">
+                                        @agent.CurrentOperationName
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">–</span>
+                                }
+                            </td>
+                            <td>
+                                @if (agent.TotalBlocks > 0)
+                                {
+                                    <span class="badge bg-warning text-dark">@agent.TotalBlocks</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">0</span>
+                                }
+                            </td>
+                            <td class="text-muted small">@agent.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="text-muted small mt-2">
+        Aggiornamento automatico ogni 5 secondi.
+        <button class="btn btn-link btn-sm p-0 ms-2" @onclick="LoadAsync">Aggiorna ora</button>
+    </div>
+}
+
+@code {
+    private List<AgentDto>? _agents;
+    private bool _loading = true;
+    private int _newPoolSize;
+    private bool _poolBusy;
+    private string? _poolError;
+    private HashSet<int> _selectedIds = new();
+    private System.Threading.Timer? _refreshTimer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        _refreshTimer = new System.Threading.Timer(async _ =>
+        {
+            await LoadAsync();
+            await InvokeAsync(StateHasChanged);
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    private async Task LoadAsync()
+    {
+        _agents  = await Api.GetAgentsAsync();
+        _loading = false;
+        if (_agents is not null && _newPoolSize == 0)
+            _newPoolSize = _agents.Count;
+    }
+
+    private async Task ApplyPoolSizeAsync()
+    {
+        _poolError = null;
+        _poolBusy  = true;
+        try
+        {
+            _agents      = await Api.SetPoolSizeAsync(_newPoolSize);
+            _selectedIds.Clear();
+        }
+        catch (Exception ex)
+        {
+            _poolError = ex.Message;
+        }
+        _poolBusy = false;
+    }
+
+    private async Task StopSelectedAsync()
+    {
+        foreach (var id in _selectedIds.ToList())
+        {
+            try { await Api.StopAgentAsync(id); }
+            catch { /* log or surface */ }
+        }
+        _selectedIds.Clear();
+        await LoadAsync();
+    }
+
+    private void ToggleSelect(int id, bool selected)
+    {
+        if (selected) _selectedIds.Add(id);
+        else          _selectedIds.Remove(id);
+    }
+
+    private void ToggleSelectAll(ChangeEventArgs e)
+    {
+        bool all = (bool)e.Value!;
+        _selectedIds.Clear();
+        if (all && _agents is not null)
+            foreach (var a in _agents) _selectedIds.Add(a.Id);
+    }
+
+    private bool AllSelected => _agents is not null && _agents.Count > 0 &&
+                                 _agents.All(a => _selectedIds.Contains(a.Id));
+
+    private bool CanAssignOperation =>
+        _selectedIds.Count > 0 &&
+        _agents?.Where(a => _selectedIds.Contains(a.Id)).All(a => a.Status == AgentStatus.Available) == true;
+
+    private bool CanStop =>
+        _selectedIds.Count > 0 &&
+        _agents?.Where(a => _selectedIds.Contains(a.Id)).All(a => a.Status == AgentStatus.Active) == true;
+
+    private string SelectedAgentsQuery =>
+        string.Join(",", _selectedIds);
+
+    public void Dispose() => _refreshTimer?.Dispose();
+}

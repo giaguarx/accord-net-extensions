@@ -1,0 +1,24 @@
+## .NET
+bin/
+obj/
+*.user
+.vs/
+*.suo
+*.db
+*.db-shm
+*.db-wal
+
+## Rider / JetBrains
+.idea/
+*.sln.iml
+
+## VS Code
+.vscode/
+
+## Build output
+publish/
+wwwroot/_framework/
+
+## Secrets (never commit)
+appsettings.Production.json
+secrets.json

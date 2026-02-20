@@ -1,0 +1,210 @@
+@page "/agent-logs"
+@inject ScribeApiClient Api
+
+<PageTitle>Log Agenti – Scribe</PageTitle>
+
+<h1>Log Agenti</h1>
+
+<div class="row g-3 mb-4 align-items-end">
+    <div class="col-auto">
+        <label class="form-label small">Agente</label>
+        <select class="form-select" @bind="_selectedAgentId" @bind:after="LoadAsync">
+            <option value="0">-- Seleziona agente --</option>
+            @foreach (var ag in _agents)
+            {
+                <option value="@ag.Id">@ag.Code – @ag.StatusLabel</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <label class="form-label small">Operazione (opz.)</label>
+        <select class="form-select" @bind="_selectedOperationId" @bind:after="LoadAsync">
+            <option value="0">Tutte</option>
+            @foreach (var op in _operations)
+            {
+                <option value="@op.Id">#@op.Id – @op.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button class="btn btn-outline-primary" @onclick="LoadAsync">Aggiorna</button>
+    </div>
+</div>
+
+@if (_selectedAgentId == 0)
+{
+    <div class="alert alert-info">Seleziona un agente per visualizzarne i log.</div>
+}
+else if (_loading)
+{
+    <div>Caricamento...</div>
+}
+else
+{
+    <!-- Tab: Log / Blocchi -->
+    <ul class="nav nav-tabs mb-3">
+        <li class="nav-item">
+            <button class="nav-link @(_logTab == "logs" ? "active" : "")" @onclick='() => _logTab = "logs"'>
+                Log attività (@_logs.Count)
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="nav-link @(_logTab == "blocks" ? "active" : "")" @onclick='() => ToggleBlocksTab()'>
+                Blocchi (@_blocks.Count)
+            </button>
+        </li>
+    </ul>
+
+    @if (_logTab == "logs")
+    {
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle font-monospace">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Timestamp</th>
+                        <th>Livello</th>
+                        <th>Operazione</th>
+                        <th>Messaggio</th>
+                        <th>Cod. Blocco</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (_logs.Count == 0)
+                    {
+                        <tr><td colspan="5" class="text-center text-muted py-4">Nessun log disponibile</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var log in _logs)
+                        {
+                            <tr class="@LogRowClass(log.Level)">
+                                <td class="small text-nowrap">@log.Timestamp.ToLocalTime().ToString("dd/MM/yy HH:mm:ss")</td>
+                                <td><LevelBadge Level="@log.Level" /></td>
+                                <td class="small">@(log.OperationName ?? "–")</td>
+                                <td class="small">@log.Message</td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(log.BlockCode))
+                                    {
+                                        <span class="badge bg-warning text-dark">@log.BlockCode</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (_logTab == "blocks")
+    {
+        @if (_blocks.Count == 0)
+        {
+            <div class="alert alert-success">Nessun blocco registrato per questo agente.</div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Cod. Blocco</th>
+                            <th>Azione</th>
+                            <th>Pagina / Contesto</th>
+                            <th>Consecutivo</th>
+                            <th>Mail Inviata</th>
+                            <th>Data</th>
+                            <th>Descrizione</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var b in _blocks)
+                        {
+                            <tr class="@(b.IsConsecutive ? "table-danger" : "table-warning")">
+                                <td><code>@b.BlockCode</code></td>
+                                <td class="small">@(b.StepActionName ?? "–")</td>
+                                <td class="small">@(b.PageContext ?? "–")</td>
+                                <td>
+                                    @if (b.IsConsecutive)
+                                    {
+                                        <span class="badge bg-danger">Sì (→ Errore)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">No</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (b.MailSent)
+                                    {
+                                        <span class="badge bg-success">✓ Inviata</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">No</span>
+                                    }
+                                </td>
+                                <td class="small text-nowrap">@b.BlockedAt.ToLocalTime().ToString("dd/MM/yy HH:mm")</td>
+                                <td class="small">@b.Description</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery] public int AgentId { get; set; }
+
+    private List<AgentDto> _agents = new();
+    private List<OperationDto> _operations = new();
+    private List<AgentLogDto> _logs = new();
+    private List<AgentBlockDto> _blocks = new();
+
+    private int _selectedAgentId;
+    private int _selectedOperationId;
+    private bool _loading;
+    private string _logTab = "logs";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _agents = await Api.GetAgentsAsync() ?? new();
+
+        if (AgentId > 0)
+        {
+            _selectedAgentId = AgentId;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (_selectedAgentId == 0) return;
+
+        _loading = true;
+
+        var ops  = await Api.GetAgentOperationsAsync(_selectedAgentId);
+        _operations = ops ?? new();
+
+        var opId = _selectedOperationId > 0 ? _selectedOperationId : (int?)null;
+        _logs   = await Api.GetAgentLogsAsync(_selectedAgentId, opId) ?? new();
+
+        _loading = false;
+    }
+
+    private async Task ToggleBlocksTab()
+    {
+        _logTab = "blocks";
+        if (_selectedAgentId > 0 && _blocks.Count == 0)
+            _blocks = await Api.GetAgentBlocksAsync(_selectedAgentId) ?? new();
+    }
+
+    private static string LogRowClass(LogLevel level) => level switch
+    {
+        LogLevel.Error   => "table-danger",
+        LogLevel.Warning => "table-warning",
+        _                => ""
+    };
+}

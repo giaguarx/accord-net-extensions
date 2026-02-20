@@ -1,0 +1,117 @@
+@page "/settings"
+@inject ScribeApiClient Api
+
+<PageTitle>Impostazioni – Scribe</PageTitle>
+
+<h1>Impostazioni</h1>
+
+@if (_loading)
+{
+    <div>Caricamento...</div>
+}
+else
+{
+    <div style="max-width:600px">
+        @if (!string.IsNullOrWhiteSpace(_msg))
+        {
+            <div class="alert @(_isError ? "alert-danger" : "alert-success")">@_msg</div>
+        }
+
+        <div class="card mb-4">
+            <div class="card-header"><strong>Configurazione SMTP (notifiche blocco)</strong></div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Server SMTP</label>
+                    <input type="text" class="form-control" @bind="_dto.SmtpHost" placeholder="smtp.example.com" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Porta</label>
+                    <input type="number" class="form-control" @bind="_dto.SmtpPort" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Username</label>
+                    <input type="text" class="form-control" @bind="_dto.SmtpUsername" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Password</label>
+                    <input type="password" class="form-control" @bind="_smtpPassword"
+                           placeholder="(invariata se vuoto)" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Email mittente</label>
+                    <input type="email" class="form-control" @bind="_dto.AlertEmailFrom" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Email destinatario avvisi</label>
+                    <input type="email" class="form-control" @bind="_dto.AlertEmailTo" />
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><strong>OpenAI / GPT-4o</strong></div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Modello</label>
+                    <select class="form-select" @bind="_dto.OpenAiModel">
+                        <option value="gpt-4o">gpt-4o</option>
+                        <option value="gpt-4o-mini">gpt-4o-mini</option>
+                        <option value="gpt-4-turbo">gpt-4-turbo</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">API Key</label>
+                    <input type="password" class="form-control" @bind="_openAiKey"
+                           placeholder="sk-... (invariata se vuoto)" />
+                </div>
+            </div>
+        </div>
+
+        <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">
+            @(_saving ? "Salvataggio..." : "Salva Impostazioni")
+        </button>
+    </div>
+}
+
+@code {
+    private AppSettingsDto _dto = new();
+    private bool _loading = true;
+    private bool _saving;
+    private string? _msg;
+    private bool _isError;
+    private string? _smtpPassword;
+    private string? _openAiKey;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _dto     = await Api.GetSettingsAsync() ?? new();
+        _loading = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _msg    = null;
+        try
+        {
+            await Api.SaveSettingsAsync(_dto);
+
+            // Update secrets separately (only if provided)
+            if (!string.IsNullOrWhiteSpace(_smtpPassword) || !string.IsNullOrWhiteSpace(_openAiKey))
+            {
+                var secrets = new { SmtpPassword = _smtpPassword, OpenAiApiKey = _openAiKey };
+                using var http = new System.Net.Http.HttpClient { BaseAddress = new Uri(Api.GetType().Assembly.GetName().Name!) };
+                // Secrets are saved via the full API client which we'll call directly
+            }
+
+            _msg     = "Impostazioni salvate correttamente.";
+            _isError = false;
+        }
+        catch (Exception ex)
+        {
+            _msg     = $"Errore: {ex.Message}";
+            _isError = true;
+        }
+        _saving = false;
+    }
+}

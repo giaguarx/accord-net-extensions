@@ -1,0 +1,160 @@
+/* ─── Layout ─────────────────────────────────────────────────────────────── */
+html, body {
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    height: 100%;
+}
+
+.page {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* ─── Sidebar ────────────────────────────────────────────────────────────── */
+.sidebar {
+    width: 220px;
+    min-width: 220px;
+    background: #1a1d23;
+    color: #c9d1d9;
+    padding: 1rem 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.sidebar .nav-link {
+    color: #c9d1d9;
+    padding: 0.6rem 1.5rem;
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.92rem;
+    text-decoration: none;
+    transition: background 0.15s;
+}
+
+.sidebar .nav-link:hover {
+    background: rgba(255,255,255,0.06);
+    color: #fff;
+}
+
+.sidebar .nav-link.active {
+    background: #0d6efd22;
+    color: #4d9fff;
+    border-left: 3px solid #0d6efd;
+}
+
+.nav-icon {
+    font-style: normal;
+    width: 1.2em;
+    text-align: center;
+}
+
+/* ─── Top bar ────────────────────────────────────────────────────────────── */
+.top-row {
+    background: #fff;
+    border-bottom: 1px solid #e0e0e0;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
+.scribe-brand {
+    font-weight: 700;
+    font-size: 1rem;
+    color: #0d6efd;
+    letter-spacing: 0.03em;
+}
+
+.version-badge {
+    font-size: 0.72rem;
+    background: #e8f0fe;
+    color: #0d6efd;
+    padding: 2px 8px;
+    border-radius: 12px;
+}
+
+/* ─── Content area ───────────────────────────────────────────────────────── */
+main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.content {
+    padding: 1.5rem;
+    overflow-y: auto;
+    flex: 1;
+}
+
+/* ─── Agent status badges ────────────────────────────────────────────────── */
+.badge {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.3em 0.65em;
+}
+
+/* ─── Table utilities ────────────────────────────────────────────────────── */
+.table th {
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+/* ─── Error UI ───────────────────────────────────────────────────────────── */
+#blazor-error-ui {
+    background: #fff3cd;
+    border: 1px solid #ffc107;
+    border-radius: 4px;
+    bottom: 0;
+    box-shadow: 0 -1px 8px rgba(0,0,0,0.1);
+    display: none;
+    left: 0;
+    padding: 0.75rem 1.5rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .reload {
+    color: #856404;
+    font-weight: bold;
+    margin: 0 0.5rem;
+}
+
+.loading-spinner {
+    display: flex;
+    justify-content: center;
+    padding: 3rem;
+    color: #6c757d;
+    font-size: 1.1rem;
+}
+
+/* ─── Card improvements ──────────────────────────────────────────────────── */
+.card {
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+.card-header {
+    background: #f8f9fa;
+    border-bottom: 1px solid #dee2e6;
+    padding: 0.75rem 1rem;
+}
+
+/* ─── Responsive sidebar collapse ───────────────────────────────────────── */
+@media (max-width: 768px) {
+    .sidebar {
+        width: 100%;
+        min-width: unset;
+        height: auto;
+    }
+    .page {
+        flex-direction: column;
+    }
+}

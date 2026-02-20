@@ -1,0 +1,152 @@
+@page "/releases"
+@inject ScribeApiClient Api
+
+<PageTitle>Storico Release – Scribe</PageTitle>
+
+<h1>Storico Release</h1>
+<p class="text-muted">
+    Pagina di sola lettura. Registra tutte le release su cui gli agenti sono stati addestrati.
+    Le release Custom hanno priorità sulle Minor, che hanno priorità sulle Major.
+</p>
+
+@if (_loading)
+{
+    <div>Caricamento...</div>
+}
+else
+{
+    <div class="table-responsive mb-4">
+        <table class="table table-hover align-middle">
+            <thead class="table-dark">
+                <tr>
+                    <th>Codice</th>
+                    <th>Tipo</th>
+                    <th>Descrizione</th>
+                    <th>Cliente</th>
+                    <th>Data Training</th>
+                    <th>Azioni</th>
+                    <th>Stato</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_releases == null || _releases.Count == 0)
+                {
+                    <tr><td colspan="8" class="text-center text-muted py-4">Nessuna release registrata</td></tr>
+                }
+                else
+                {
+                    @foreach (var rel in _releases)
+                    {
+                        <tr class="@(rel == _selected ? "table-active" : "")">
+                            <td><code>@rel.Code</code></td>
+                            <td>
+                                <span class="badge @TypeBadge(rel.Type)">@rel.TypeLabel</span>
+                            </td>
+                            <td>@rel.Description</td>
+                            <td>@(rel.CustomerName ?? "–")</td>
+                            <td class="text-muted small">@rel.TrainingDate.ToLocalTime().ToString("dd/MM/yyyy")</td>
+                            <td>
+                                <span class="badge bg-secondary">@rel.ActionCount azioni</span>
+                            </td>
+                            <td>
+                                @if (rel.IsActive)
+                                {
+                                    <span class="badge bg-success">Attiva</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-light text-dark border">Archiviata</span>
+                                }
+                            </td>
+                            <td>
+                                <button class="btn btn-outline-primary btn-sm"
+                                        @onclick="() => ToggleDetail(rel)">
+                                    @(rel == _selected ? "Chiudi" : "Dettaglio")
+                                </button>
+                            </td>
+                        </tr>
+
+                        @if (rel == _selected)
+                        {
+                            <tr>
+                                <td colspan="8" class="p-0">
+                                    <div class="p-3 bg-light border-bottom">
+                                        <h6 class="mb-2">Azioni della release <code>@rel.Code</code></h6>
+                                        @if (rel.Actions.Count == 0)
+                                        {
+                                            <p class="text-muted small">Nessuna azione registrata per questa release.</p>
+                                        }
+                                        else
+                                        {
+                                            <table class="table table-sm table-bordered mb-0">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Nome</th>
+                                                        <th>Chiave Logica</th>
+                                                        <th>Descrizione</th>
+                                                        <th>Stato</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach (var action in rel.Actions)
+                                                    {
+                                                        <tr>
+                                                            <td>@action.Name</td>
+                                                            <td><code class="small">@(action.ActionKey ?? "–")</code></td>
+                                                            <td class="small">@action.Description</td>
+                                                            <td>
+                                                                @if (action.IsActive)
+                                                                {
+                                                                    <span class="badge bg-success">Attiva</span>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <span class="badge bg-secondary">Superata</span>
+                                                                }
+                                                            </td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <div class="alert alert-info small">
+        <strong>Regola di priorità:</strong>
+        Quando un'azione ha la stessa chiave logica in più release, è attiva solo quella con priorità più alta:
+        <strong>Custom &gt; Minor &gt; Major</strong>.
+        Le release precedenti vengono archiviate ma restano consultabili.
+    </div>
+}
+
+@code {
+    private List<AppReleaseDto>? _releases;
+    private bool _loading = true;
+    private AppReleaseDto? _selected;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _releases = await Api.GetReleasesAsync();
+        _loading  = false;
+    }
+
+    private void ToggleDetail(AppReleaseDto rel) =>
+        _selected = (_selected == rel) ? null : rel;
+
+    private static string TypeBadge(ReleaseType t) => t switch
+    {
+        ReleaseType.Major  => "bg-primary",
+        ReleaseType.Minor  => "bg-info text-dark",
+        ReleaseType.Custom => "bg-warning text-dark",
+        _                  => "bg-secondary"
+    };
+}

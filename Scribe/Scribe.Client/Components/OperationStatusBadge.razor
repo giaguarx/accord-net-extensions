@@ -1,0 +1,27 @@
+@using Scribe.Shared.Models
+
+<span class="badge @BadgeClass">@Label</span>
+
+@code {
+    [Parameter, EditorRequired] public OperationStatus Status { get; set; }
+
+    private string Label => Status switch
+    {
+        OperationStatus.Scheduled => "Pianificata",
+        OperationStatus.Running   => "In Esecuzione",
+        OperationStatus.Completed => "Completata",
+        OperationStatus.Failed    => "Fallita",
+        OperationStatus.Stopped   => "Interrotta",
+        _                         => "?"
+    };
+
+    private string BadgeClass => Status switch
+    {
+        OperationStatus.Scheduled => "bg-secondary",
+        OperationStatus.Running   => "bg-primary",
+        OperationStatus.Completed => "bg-success",
+        OperationStatus.Failed    => "bg-danger",
+        OperationStatus.Stopped   => "bg-warning text-dark",
+        _                         => "bg-secondary"
+    };
+}

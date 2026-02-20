@@ -1,0 +1,13 @@
+<Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="@routeData" DefaultLayout="@typeof(Layout.MainLayout)" />
+        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <PageTitle>Pagina non trovata – Scribe</PageTitle>
+        <LayoutView Layout="@typeof(Layout.MainLayout)">
+            <h2>Pagina non trovata</h2>
+            <p>La pagina richiesta non esiste.</p>
+        </LayoutView>
+    </NotFound>
+</Router>
