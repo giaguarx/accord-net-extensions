@@ -1,0 +1,186 @@
+@inject KnonetService Knonet
+
+@* Modale per creare o modificare un concetto *@
+
+<div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.5);">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">@(Concetto != null ? "Modifica Concetto" : "Nuovo Concetto")</h5>
+                <button type="button" class="btn-close" @onclick="OnChiudi"></button>
+            </div>
+            <div class="modal-body">
+                <EditForm Model="@_model" OnValidSubmit="Salva">
+                    <DataAnnotationsValidator />
+
+                    <div class="mb-3">
+                        <label class="form-label">Titolo *</label>
+                        <InputText class="form-control" @bind-Value="_model.Titolo" maxlength="256" />
+                        <div class="form-text">@(_model.Titolo?.Length ?? 0)/256 caratteri</div>
+                        <ValidationMessage For="@(() => _model.Titolo)" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Descrizione</label>
+                        <InputTextArea class="form-control" @bind-Value="_model.Descrizione" rows="3" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Tipologia *</label>
+                        <InputSelect class="form-select" @bind-Value="_model.Tipologia">
+                            @foreach (var tipo in Enum.GetValues<TipologiaConcetto>())
+                            {
+                                <option value="@tipo">@tipo (peso default: @tipo.PesoDefault().ToString("F2"))</option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Peso personalizzato (0-1, opzionale)</label>
+                        <input type="number" class="form-control" step="0.01" min="0" max="1"
+                               value="@_pesoCustomStr"
+                               @onchange="OnPesoChange"
+                               placeholder="@_model.Tipologia.PesoDefault().ToString("F2")" />
+                        <div class="form-text">Se vuoto, usa il peso default della tipologia.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Tags</label>
+                        <div class="d-flex gap-1 flex-wrap mb-1">
+                            @foreach (var tag in _model.Tags)
+                            {
+                                var currentTag = tag;
+                                <span class="badge bg-info">
+                                    @currentTag
+                                    <button type="button" class="btn-close btn-close-white ms-1" style="font-size:0.6rem;"
+                                            @onclick="() => RimuoviTag(currentTag)"></button>
+                                </span>
+                            }
+                        </div>
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="form-control" @bind="_nuovoTag" placeholder="Aggiungi tag..." />
+                            <button type="button" class="btn btn-outline-secondary" @onclick="AggiungiTag">+</button>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Area di appartenenza</label>
+                        <input type="text" class="form-control" readonly
+                               value="@(Knonet.GetArea(AreaId)?.Nome ?? "N/D")" />
+                    </div>
+
+                    <div class="modal-footer px-0 pb-0">
+                        @if (Concetto != null)
+                        {
+                            <button type="button" class="btn btn-danger me-auto" @onclick="ConfermaElimina">
+                                Elimina
+                            </button>
+                        }
+                        <button type="button" class="btn btn-secondary" @onclick="OnChiudi">Annulla</button>
+                        <button type="submit" class="btn btn-primary">Salva</button>
+                    </div>
+                </EditForm>
+
+                @if (_mostraConfermaElimina)
+                {
+                    <div class="alert alert-danger mt-2">
+                        Sei sicuro di voler eliminare questo concetto? L'operazione non è reversibile.
+                        <div class="mt-2">
+                            <button class="btn btn-sm btn-danger" @onclick="Elimina">Conferma eliminazione</button>
+                            <button class="btn btn-sm btn-secondary ms-1" @onclick="() => _mostraConfermaElimina = false">Annulla</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Concetto? Concetto { get; set; }
+    [Parameter] public Guid AreaId { get; set; }
+    [Parameter] public EventCallback<Concetto> OnSalva { get; set; }
+    [Parameter] public EventCallback OnChiudi { get; set; }
+
+    private Concetto _model = new();
+    private string _nuovoTag = "";
+    private string _pesoCustomStr = "";
+    private bool _mostraConfermaElimina;
+
+    protected override void OnInitialized()
+    {
+        if (Concetto != null)
+        {
+            // Clona per modifica
+            _model = new Concetto
+            {
+                Id = Concetto.Id,
+                Titolo = Concetto.Titolo,
+                Descrizione = Concetto.Descrizione,
+                Tipologia = Concetto.Tipologia,
+                PesoCustom = Concetto.PesoCustom,
+                DataCreazione = Concetto.DataCreazione,
+                Tags = new List<string>(Concetto.Tags),
+                AreaId = Concetto.AreaId,
+                IsNativo = Concetto.IsNativo
+            };
+            _pesoCustomStr = Concetto.PesoCustom?.ToString("F2") ?? "";
+        }
+        else
+        {
+            _model.AreaId = AreaId;
+            _model.IsNativo = true;
+        }
+    }
+
+    private void OnPesoChange(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(val))
+        {
+            _model.PesoCustom = null;
+            _pesoCustomStr = "";
+        }
+        else if (double.TryParse(val, System.Globalization.NumberStyles.Float,
+                     System.Globalization.CultureInfo.InvariantCulture, out var peso))
+        {
+            _model.PesoCustom = Math.Clamp(peso, 0, 1);
+            _pesoCustomStr = _model.PesoCustom.Value.ToString("F2");
+        }
+    }
+
+    private void AggiungiTag()
+    {
+        if (!string.IsNullOrWhiteSpace(_nuovoTag) && !_model.Tags.Contains(_nuovoTag.Trim()))
+        {
+            _model.Tags.Add(_nuovoTag.Trim());
+            _nuovoTag = "";
+        }
+    }
+
+    private void RimuoviTag(string tag)
+    {
+        _model.Tags.Remove(tag);
+    }
+
+    private async Task Salva()
+    {
+        if (string.IsNullOrWhiteSpace(_model.Titolo)) return;
+        await OnSalva.InvokeAsync(_model);
+    }
+
+    private void ConfermaElimina()
+    {
+        _mostraConfermaElimina = true;
+    }
+
+    private async Task Elimina()
+    {
+        if (Concetto != null)
+        {
+            // Chiudi modale e notifica eliminazione
+            Knonet.EliminaConcetto(Concetto.Id);
+            await OnChiudi.InvokeAsync();
+        }
+    }
+}

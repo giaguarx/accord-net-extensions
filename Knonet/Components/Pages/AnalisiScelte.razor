@@ -1,0 +1,220 @@
+@page "/analisi-scelte"
+@inject KnonetService Knonet
+@inject NavigationService Nav
+
+<PageTitle>Knonet - Analisi Scelte</PageTitle>
+
+<div class="container-fluid p-3">
+    <h4>Analisi Scelte</h4>
+
+    @if (Nav.AreaFogliaSelezionataId.HasValue)
+    {
+        var area = Knonet.GetArea(Nav.AreaFogliaSelezionataId.Value);
+        <p class="text-muted">Scelte definite per: <strong>@(area?.Nome ?? "?")</strong></p>
+
+        var scelte = Knonet.GetScelteArea(Nav.AreaFogliaSelezionataId.Value);
+
+        @if (!scelte.Any())
+        {
+            <div class="alert alert-info">Nessuna scelta definita per questa area.</div>
+        }
+        else
+        {
+            @* Visualizzazione a thumbnail card *@
+            <div class="row g-3">
+                @foreach (var scelta in scelte)
+                {
+                    var score = Knonet.CalcolaScoreScelta(scelta);
+                    var totConcetti = scelta.ConcettiAFavoreIds.Count + scelta.ConcettiControIds.Count;
+                    // Dimensione proporzionale al numero di concetti collegati
+                    var colSize = totConcetti > 6 ? "col-md-6" : "col-md-4";
+                    var isSelezionata = _scelteSelezionate.Contains(scelta.Id);
+
+                    <div class="@colSize">
+                        <div class="card h-100 @(isSelezionata ? "border-primary border-2" : "")"
+                             style="cursor:pointer;" @onclick="() => ToggleSelezioneScelta(scelta.Id)">
+                            <div class="card-header d-flex justify-content-between align-items-center">
+                                <strong>@scelta.Titolo</strong>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" checked="@isSelezionata"
+                                           @onclick:stopPropagation="true"
+                                           @onchange="() => ToggleSelezioneScelta(scelta.Id)" />
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                <p class="small text-muted">@scelta.Descrizione</p>
+
+                                @* Barra di certezza verde/rosso *@
+                                <div class="mb-2">
+                                    <div class="d-flex justify-content-between small mb-1">
+                                        <span>Score di certezza</span>
+                                        <strong class="@(score >= 0 ? "text-success" : "text-danger")">
+                                            @(score >= 0 ? "+" : "")@score.ToString("F2")
+                                        </strong>
+                                    </div>
+                                    @{
+                                        var maxScore = Math.Max(Math.Abs(score), 1.0);
+                                        var percentuale = Math.Abs(score) / maxScore * 50;
+                                        var barLeft = score >= 0 ? "50%" : (50 - percentuale) + "%";
+                                        var barWidth = percentuale + "%";
+                                        var barColor = score >= 0 ? "#28a745" : "#dc3545";
+                                    }
+                                    <div class="position-relative" style="height:20px; background:#e9ecef; border-radius:4px;">
+                                        <div class="position-absolute" style="left:50%; top:0; bottom:0; width:1px; background:#666;"></div>
+                                        <div class="position-absolute" style="left:@barLeft; width:@barWidth; top:2px; bottom:2px; background:@barColor; border-radius:2px;"></div>
+                                    </div>
+                                </div>
+
+                                @* Breakdown concetti a favore *@
+                                <div class="mb-2">
+                                    <div class="small fw-bold text-success">A favore (@scelta.ConcettiAFavoreIds.Count)</div>
+                                    @foreach (var id in scelta.ConcettiAFavoreIds)
+                                    {
+                                        var c = Knonet.GetConcetto(id);
+                                        if (c != null)
+                                        {
+                                            <div class="small d-flex justify-content-between">
+                                                <span>
+                                                    <span class="d-inline-block rounded me-1" style="width:8px;height:8px;background:@c.Tipologia.Colore()"></span>
+                                                    @TroncaTitolo(c.Titolo, 40)
+                                                </span>
+                                                <span class="text-muted">@c.PesoEffettivo.ToString("F2")</span>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+
+                                @* Breakdown concetti contro *@
+                                <div>
+                                    <div class="small fw-bold text-danger">Contro (@scelta.ConcettiControIds.Count)</div>
+                                    @foreach (var id in scelta.ConcettiControIds)
+                                    {
+                                        var c = Knonet.GetConcetto(id);
+                                        if (c != null)
+                                        {
+                                            <div class="small d-flex justify-content-between">
+                                                <span>
+                                                    <span class="d-inline-block rounded me-1" style="width:8px;height:8px;background:@c.Tipologia.Colore()"></span>
+                                                    @TroncaTitolo(c.Titolo, 40)
+                                                </span>
+                                                <span class="text-muted">-@c.PesoEffettivo.ToString("F2")</span>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            @* Modalità confronto *@
+            @if (_scelteSelezionate.Count >= 2)
+            {
+                <div class="mt-4">
+                    <h5>Confronto scelte selezionate</h5>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered">
+                            <thead>
+                                <tr>
+                                    <th>Scelta</th>
+                                    <th>Score</th>
+                                    <th>Concetti a favore</th>
+                                    <th>Concetti contro</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var id in _scelteSelezionate)
+                                {
+                                    var s = scelte.FirstOrDefault(sc => sc.Id == id);
+                                    if (s != null)
+                                    {
+                                        var sc = Knonet.CalcolaScoreScelta(s);
+                                        <tr>
+                                            <td class="fw-bold">@s.Titolo</td>
+                                            <td class="@(sc >= 0 ? "text-success" : "text-danger") fw-bold">
+                                                @(sc >= 0 ? "+" : "")@sc.ToString("F2")
+                                            </td>
+                                            <td>@s.ConcettiAFavoreIds.Count</td>
+                                            <td>@s.ConcettiControIds.Count</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    @* Concetti condivisi tra le scelte selezionate *@
+                    @{
+                        var scelteObj = _scelteSelezionate
+                            .Select(id => scelte.FirstOrDefault(s => s.Id == id))
+                            .Where(s => s != null)
+                            .ToList();
+
+                        var tuttiFavore = scelteObj.SelectMany(s => s!.ConcettiAFavoreIds).ToList();
+                        var tuttiContro = scelteObj.SelectMany(s => s!.ConcettiControIds).ToList();
+                        var condivisiFavore = tuttiFavore.GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key);
+                        var condivisiContro = tuttiContro.GroupBy(x => x).Where(g => g.Count() > 1).Select(g => g.Key);
+                    }
+
+                    @if (condivisiFavore.Any() || condivisiContro.Any())
+                    {
+                        <h6>Concetti condivisi tra le scelte</h6>
+                        @foreach (var cId in condivisiFavore)
+                        {
+                            var c = Knonet.GetConcetto(cId);
+                            if (c != null)
+                            {
+                                <span class="badge bg-success me-1 mb-1">@TroncaTitolo(c.Titolo, 30)</span>
+                            }
+                        }
+                        @foreach (var cId in condivisiContro)
+                        {
+                            var c = Knonet.GetConcetto(cId);
+                            if (c != null)
+                            {
+                                <span class="badge bg-danger me-1 mb-1">@TroncaTitolo(c.Titolo, 30)</span>
+                            }
+                        }
+                    }
+                </div>
+            }
+        }
+    }
+    else
+    {
+        <div class="alert alert-warning">
+            Nessuna area foglia selezionata. Torna alla pagina principale e seleziona un'area foglia.
+        </div>
+    }
+</div>
+
+@code {
+    private HashSet<Guid> _scelteSelezionate = new();
+
+    protected override void OnInitialized()
+    {
+        Knonet.OnChange += OnDataChange;
+    }
+
+    private void OnDataChange() => InvokeAsync(StateHasChanged);
+
+    private void ToggleSelezioneScelta(Guid id)
+    {
+        if (!_scelteSelezionate.Remove(id))
+        {
+            _scelteSelezionate.Add(id);
+        }
+    }
+
+    private static string TroncaTitolo(string titolo, int max)
+    {
+        if (titolo.Length <= max) return titolo;
+        return titolo[..(max - 3)] + "...";
+    }
+
+    public void Dispose()
+    {
+        Knonet.OnChange -= OnDataChange;
+    }
+}

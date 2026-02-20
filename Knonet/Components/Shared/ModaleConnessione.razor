@@ -1,0 +1,146 @@
+@inject KnonetService Knonet
+
+@* Modale per creare o modificare una connessione tra concetti *@
+
+<div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.5);">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">@(Connessione != null ? "Modifica Connessione" : "Nuova Connessione")</h5>
+                <button type="button" class="btn-close" @onclick="OnChiudi"></button>
+            </div>
+            <div class="modal-body">
+                @{
+                    var concettiDisponibili = Knonet.GetConcettiArea(AreaId);
+                }
+
+                <div class="mb-3">
+                    <label class="form-label">Concetto Sorgente *</label>
+                    <select class="form-select" @bind="_sorgenteId">
+                        <option value="">-- Seleziona --</option>
+                        @foreach (var c in concettiDisponibili)
+                        {
+                            <option value="@c.Id">@c.Titolo</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Concetto Destinazione *</label>
+                    <select class="form-select" @bind="_destinazioneId">
+                        <option value="">-- Seleziona --</option>
+                        @foreach (var c in concettiDisponibili.Where(c => c.Id.ToString() != _sorgenteId))
+                        {
+                            <option value="@c.Id">@c.Titolo</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Tipologia Connessione *</label>
+                    <select class="form-select" value="@_tipologia" @onchange="OnTipologiaChange">
+                        @foreach (var tipo in Enum.GetValues<TipologiaConnessione>())
+                        {
+                            <option value="@tipo">@tipo.Etichetta()</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="mb-3 form-check">
+                    <input type="checkbox" class="form-check-input" id="bidirezionale"
+                           checked="@_isBidirezionale"
+                           disabled="@_tipologia.IsSempreBidirezionale()"
+                           @onchange="e => _isBidirezionale = (bool)(e.Value ?? false)" />
+                    <label class="form-check-label" for="bidirezionale">
+                        Bidirezionale
+                        @if (_tipologia.IsSempreBidirezionale())
+                        {
+                            <span class="text-muted">(automatico per @_tipologia.Etichetta())</span>
+                        }
+                    </label>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Peso (0-1)</label>
+                    <input type="number" class="form-control" step="0.01" min="0" max="1"
+                           @bind="_peso" />
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Nota</label>
+                    <input type="text" class="form-control" @bind="_nota" placeholder="Nota opzionale..." />
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" @onclick="OnChiudi">Annulla</button>
+                <button type="button" class="btn btn-primary" @onclick="Salva"
+                        disabled="@(string.IsNullOrEmpty(_sorgenteId) || string.IsNullOrEmpty(_destinazioneId))">
+                    Salva
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Connessione? Connessione { get; set; }
+    [Parameter] public Guid? ConcettoSorgenteId { get; set; }
+    [Parameter] public Guid AreaId { get; set; }
+    [Parameter] public EventCallback<Connessione> OnSalva { get; set; }
+    [Parameter] public EventCallback OnChiudi { get; set; }
+
+    private string _sorgenteId = "";
+    private string _destinazioneId = "";
+    private TipologiaConnessione _tipologia = TipologiaConnessione.Supporta;
+    private bool _isBidirezionale;
+    private double _peso = 1.0;
+    private string _nota = "";
+
+    protected override void OnInitialized()
+    {
+        if (Connessione != null)
+        {
+            _sorgenteId = Connessione.ConcettoSorgenteId.ToString();
+            _destinazioneId = Connessione.ConcettoDestinazioneId.ToString();
+            _tipologia = Connessione.Tipologia;
+            _isBidirezionale = Connessione.IsBidirezionale;
+            _peso = Connessione.Peso;
+            _nota = Connessione.Nota;
+        }
+        else if (ConcettoSorgenteId.HasValue)
+        {
+            _sorgenteId = ConcettoSorgenteId.Value.ToString();
+        }
+    }
+
+    private void OnTipologiaChange(ChangeEventArgs e)
+    {
+        if (Enum.TryParse<TipologiaConnessione>(e.Value?.ToString(), out var tipo))
+        {
+            _tipologia = tipo;
+            if (_tipologia.IsSempreBidirezionale())
+            {
+                _isBidirezionale = true;
+            }
+        }
+    }
+
+    private async Task Salva()
+    {
+        if (!Guid.TryParse(_sorgenteId, out var sorgenteGuid)) return;
+        if (!Guid.TryParse(_destinazioneId, out var destGuid)) return;
+
+        var conn = new Connessione
+        {
+            Id = Connessione?.Id ?? Guid.NewGuid(),
+            ConcettoSorgenteId = sorgenteGuid,
+            ConcettoDestinazioneId = destGuid,
+            Tipologia = _tipologia,
+            IsBidirezionale = _tipologia.IsSempreBidirezionale() || _isBidirezionale,
+            Peso = Math.Clamp(_peso, 0, 1),
+            Nota = _nota
+        };
+
+        await OnSalva.InvokeAsync(conn);
+    }
+}

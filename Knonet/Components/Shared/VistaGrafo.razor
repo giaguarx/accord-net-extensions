@@ -1,0 +1,305 @@
+@using Blazor.Diagrams
+@using Blazor.Diagrams.Core
+@using Blazor.Diagrams.Core.Geometry
+@using Blazor.Diagrams.Core.Models
+@using Blazor.Diagrams.Core.Anchors
+@using Blazor.Diagrams.Core.PathGenerators
+@using Blazor.Diagrams.Core.Routers
+@using Blazor.Diagrams.Options
+@using Blazor.Diagrams.Components
+@inject KnonetService Knonet
+@inject NavigationService Nav
+@implements IDisposable
+
+@* Vista grafo dei concetti di un'area foglia *@
+
+<div class="flex-grow-1 position-relative" style="min-height:400px;">
+    @if (_diagram != null)
+    {
+        <CascadingValue Value="_diagram">
+            <DiagramCanvas></DiagramCanvas>
+        </CascadingValue>
+    }
+</div>
+
+@* Pannello laterale per le aree esterne di un nodo hub (mostrato on-demand) *@
+@if (_mostraAreeEsterne && _areeEsterneNodoHub != null)
+{
+    <div class="position-absolute top-0 end-0 bg-white border shadow p-2 m-2 overflow-auto" style="max-height:300px; width:250px; z-index:100;">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <strong class="small">Aree esterne collegate</strong>
+            <button class="btn btn-sm btn-close" @onclick="() => _mostraAreeEsterne = false"></button>
+        </div>
+        @foreach (var kvp in _areeEsterneNodoHub)
+        {
+            var area = kvp.Key;
+            var concetti = kvp.Value;
+            <div class="mb-2">
+                <div class="fw-bold small" style="color: @area.Colore; cursor:pointer;"
+                     @onclick="() => NavigaAdArea(area.Id, concetti.FirstOrDefault()?.Id)">
+                    @area.Nome
+                </div>
+                @foreach (var c in concetti)
+                {
+                    <div class="small text-muted ps-2">@c.Titolo</div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid AreaId { get; set; }
+    [Parameter] public EventCallback<Concetto> OnConcettoSelezionato { get; set; }
+    [Parameter] public EventCallback<Connessione> OnConnessioneSelezionata { get; set; }
+    [Parameter] public EventCallback OnDeselezione { get; set; }
+    [Parameter] public EventCallback<(Guid areaId, Guid? concettoId)> OnNavigaAdArea { get; set; }
+
+    private BlazorDiagram? _diagram;
+    private readonly Dictionary<string, Guid> _nodoToConcettoId = new();
+    private readonly Dictionary<string, Guid> _linkToConnessioneId = new();
+    private readonly Dictionary<Guid, string> _concettoToNodoId = new();
+
+    // Stato pannello aree esterne
+    private bool _mostraAreeEsterne;
+    private Dictionary<Area, List<Concetto>>? _areeEsterneNodoHub;
+
+    private Guid _ultimoAreaId;
+
+    protected override void OnInitialized()
+    {
+        CostruisciGrafo();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (_ultimoAreaId != AreaId)
+        {
+            _ultimoAreaId = AreaId;
+            CostruisciGrafo();
+        }
+    }
+
+    private void CostruisciGrafo()
+    {
+        var options = new BlazorDiagramOptions
+        {
+            AllowMultiSelection = true,
+            AllowPanning = true,
+            GridSize = 20
+        };
+        options.Zoom.Enabled = true;
+        options.Zoom.Minimum = 0.1;
+        options.Zoom.Maximum = 4.0;
+
+        _diagram = new BlazorDiagram(options);
+        _nodoToConcettoId.Clear();
+        _linkToConnessioneId.Clear();
+        _concettoToNodoId.Clear();
+
+        var area = Knonet.GetArea(AreaId);
+        if (area == null) return;
+
+        var concetti = Knonet.GetConcettiArea(AreaId);
+        var concettiIds = concetti.Select(c => c.Id).ToHashSet();
+
+        // PASSO 1: Renderizza tutti i nodi
+        var colonnaWidth = 220.0;
+        var rigaHeight = 100.0;
+        var colonne = 4;
+        var index = 0;
+
+        foreach (var concetto in concetti)
+        {
+            var col = index % colonne;
+            var riga = index / colonne;
+            var x = 50 + col * colonnaWidth;
+            var y = 50 + riga * rigaHeight;
+
+            var nodo = _diagram.Nodes.Add(new NodeModel(new Point(x, y))
+            {
+                Title = TroncaTitolo(concetto.Titolo, 30)
+            });
+            nodo.Size = new Size(200, 70);
+
+            // Aggiungi porte per le connessioni
+            nodo.AddPort(PortAlignment.Top);
+            nodo.AddPort(PortAlignment.Bottom);
+            nodo.AddPort(PortAlignment.Left);
+            nodo.AddPort(PortAlignment.Right);
+
+            _nodoToConcettoId[nodo.Id] = concetto.Id;
+            _concettoToNodoId[concetto.Id] = nodo.Id;
+
+            index++;
+        }
+
+        // PASSO 2: Connessioni interne (entrambi i nodi visibili)
+        var connInterne = Knonet.GetConnessioniInterne(concettiIds);
+        foreach (var conn in connInterne)
+        {
+            CreaLink(conn);
+        }
+
+        // PASSO 3: Connessioni esterne (un solo nodo visibile)
+        var connEsterne = Knonet.GetConnessioniEsterne(concettiIds);
+        foreach (var conn in connEsterne)
+        {
+            // Identifica il nodo locale
+            var nodoLocaleId = concettiIds.Contains(conn.ConcettoSorgenteId)
+                ? conn.ConcettoSorgenteId
+                : conn.ConcettoDestinazioneId;
+
+            // Crea un link dalla porta del nodo locale (senza destinazione visibile)
+            // TODO: Blazor.Diagrams non supporta nativamente nodi "fantasma" per aree esterne.
+            // Come workaround, creiamo un nodo piccolo che rappresenta l'altra area.
+            var altroId = conn.ConcettoSorgenteId == nodoLocaleId ? conn.ConcettoDestinazioneId : conn.ConcettoSorgenteId;
+            var altroConcetto = Knonet.GetConcetto(altroId);
+            var altraArea = altroConcetto != null ? Knonet.GetArea(altroConcetto.AreaId) : null;
+
+            if (_concettoToNodoId.TryGetValue(nodoLocaleId, out var nodoLocaleDiagId))
+            {
+                var nodoLocale = _diagram.Nodes.FirstOrDefault(n => n.Id == nodoLocaleDiagId);
+                if (nodoLocale != null)
+                {
+                    // Crea nodo "esterno" come placeholder piccolo
+                    var posNodoLocale = nodoLocale.Position;
+                    var extX = posNodoLocale!.X + 280;
+                    var extY = posNodoLocale.Y;
+
+                    var nodoEsterno = _diagram.Nodes.Add(new NodeModel(new Point(extX, extY))
+                    {
+                        Title = altraArea?.Nome ?? "Altra Area"
+                    });
+                    nodoEsterno.Size = new Size(120, 40);
+                    nodoEsterno.AddPort(PortAlignment.Left);
+
+                    // Mappa questo nodo esterno al concetto remoto per navigazione
+                    if (altroConcetto != null)
+                    {
+                        _nodoToConcettoId[nodoEsterno.Id] = altroConcetto.Id;
+                    }
+
+                    var sourcePort = nodoLocale.GetPort(PortAlignment.Right);
+                    var targetPort = nodoEsterno.GetPort(PortAlignment.Left);
+
+                    if (sourcePort != null && targetPort != null)
+                    {
+                        var link = _diagram.Links.Add(new LinkModel(
+                            new SinglePortAnchor(sourcePort),
+                            new SinglePortAnchor(targetPort)
+                        ));
+                        link.Labels.Add(new LinkLabelModel(link, conn.Tipologia.Etichetta()));
+                        _linkToConnessioneId[link.Id] = conn.Id;
+                    }
+                }
+            }
+        }
+
+        // Gestione selezione
+        _diagram.SelectionChanged += OnSelectionChanged;
+
+        // Se c'è un concetto da selezionare (navigazione da altra area)
+        if (Nav.ConcettoDaSelezionare.HasValue &&
+            _concettoToNodoId.TryGetValue(Nav.ConcettoDaSelezionare.Value, out var nodoId))
+        {
+            var nodo = _diagram.Nodes.FirstOrDefault(n => n.Id == nodoId);
+            if (nodo != null)
+            {
+                _diagram.SelectModel(nodo, false);
+            }
+            Nav.ConcettoDaSelezionare = null;
+        }
+
+        StateHasChanged();
+    }
+
+    private void CreaLink(Connessione conn)
+    {
+        if (!_concettoToNodoId.TryGetValue(conn.ConcettoSorgenteId, out var sourceNodoId)) return;
+        if (!_concettoToNodoId.TryGetValue(conn.ConcettoDestinazioneId, out var targetNodoId)) return;
+
+        var sourceNode = _diagram!.Nodes.FirstOrDefault(n => n.Id == sourceNodoId);
+        var targetNode = _diagram.Nodes.FirstOrDefault(n => n.Id == targetNodoId);
+
+        if (sourceNode == null || targetNode == null) return;
+
+        var sourcePort = sourceNode.GetPort(PortAlignment.Bottom) ?? sourceNode.AddPort(PortAlignment.Bottom);
+        var targetPort = targetNode.GetPort(PortAlignment.Top) ?? targetNode.AddPort(PortAlignment.Top);
+
+        var link = _diagram.Links.Add(new LinkModel(
+            new SinglePortAnchor(sourcePort),
+            new SinglePortAnchor(targetPort)
+        ));
+
+        link.Labels.Add(new LinkLabelModel(link, conn.Tipologia.Etichetta()));
+
+        // TODO: Per connessioni bidirezionali, Blazor.Diagrams supporta marker su entrambi i lati
+        // ma la configurazione dipende dalla versione. Da verificare.
+
+        _linkToConnessioneId[link.Id] = conn.Id;
+    }
+
+    private async void OnSelectionChanged(Blazor.Diagrams.Core.Models.Base.SelectableModel? model)
+    {
+        if (model is NodeModel node)
+        {
+            if (_nodoToConcettoId.TryGetValue(node.Id, out var concettoId))
+            {
+                var concetto = Knonet.GetConcetto(concettoId);
+                if (concetto != null)
+                {
+                    // Se il concetto è di un'area diversa, naviga
+                    if (concetto.AreaId != AreaId)
+                    {
+                        await OnNavigaAdArea.InvokeAsync((concetto.AreaId, concetto.Id));
+                        return;
+                    }
+                    await OnConcettoSelezionato.InvokeAsync(concetto);
+                }
+            }
+        }
+        else if (model is LinkModel link)
+        {
+            if (_linkToConnessioneId.TryGetValue(link.Id, out var connessioneId))
+            {
+                var connessione = Knonet.GetConnessione(connessioneId);
+                if (connessione != null)
+                {
+                    await OnConnessioneSelezionata.InvokeAsync(connessione);
+                }
+            }
+        }
+        else if (model == null)
+        {
+            await OnDeselezione.InvokeAsync();
+        }
+    }
+
+    private void MostraAreeEsterne(Guid concettoId)
+    {
+        _areeEsterneNodoHub = Knonet.GetAreeEsterneCollegate(concettoId, AreaId);
+        _mostraAreeEsterne = _areeEsterneNodoHub.Any();
+        StateHasChanged();
+    }
+
+    private async Task NavigaAdArea(Guid areaId, Guid? concettoId)
+    {
+        _mostraAreeEsterne = false;
+        await OnNavigaAdArea.InvokeAsync((areaId, concettoId));
+    }
+
+    private static string TroncaTitolo(string titolo, int maxLength)
+    {
+        if (titolo.Length <= maxLength) return titolo;
+        return titolo[..(maxLength - 3)] + "...";
+    }
+
+    public void Dispose()
+    {
+        if (_diagram != null)
+        {
+            _diagram.SelectionChanged -= OnSelectionChanged;
+        }
+    }
+}

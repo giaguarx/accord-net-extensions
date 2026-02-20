@@ -1,0 +1,141 @@
+@using Blazor.Diagrams
+@using Blazor.Diagrams.Core
+@using Blazor.Diagrams.Core.Geometry
+@using Blazor.Diagrams.Core.Models
+@using Blazor.Diagrams.Core.Anchors
+@using Blazor.Diagrams.Options
+@using Blazor.Diagrams.Components
+@inject KnonetService Knonet
+@implements IDisposable
+
+@* Vista gerarchica delle aree, resa con Blazor.Diagrams *@
+
+<div class="flex-grow-1 position-relative" style="min-height: 400px;">
+    @if (_diagram != null)
+    {
+        <CascadingValue Value="_diagram">
+            <DiagramCanvas></DiagramCanvas>
+        </CascadingValue>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback<Area> OnAreaSelezionata { get; set; }
+    [Parameter] public EventCallback<Area> OnAreaDoppioClick { get; set; }
+    [Parameter] public Guid? AreaSelezionataId { get; set; }
+
+    private BlazorDiagram? _diagram;
+    // Mappa nodo -> area per gestire click
+    private readonly Dictionary<string, Area> _nodoAreaMap = new();
+    private HashSet<Guid> _areeEspanse = new();
+
+    protected override void OnInitialized()
+    {
+        CostruisciDiagramma();
+    }
+
+    protected override void OnParametersSet()
+    {
+        // Ricostruisci se cambiano parametri significativi
+    }
+
+    private void CostruisciDiagramma()
+    {
+        var options = new BlazorDiagramOptions
+        {
+            AllowMultiSelection = false,
+            AllowPanning = true,
+            GridSize = 20
+        };
+        options.Zoom.Enabled = true;
+        options.Zoom.Minimum = 0.1;
+        options.Zoom.Maximum = 4.0;
+
+        _diagram = new BlazorDiagram(options);
+        _nodoAreaMap.Clear();
+
+        var radice = Knonet.GetAreaRadice();
+        if (radice == null) return;
+
+        // Espandi la radice di default
+        _areeEspanse.Add(radice.Id);
+
+        // Costruisci l'albero visibile
+        CostruisciAlbero(radice, 50, 50, 0);
+
+        // Gestione selezione
+        _diagram.SelectionChanged += OnSelectionChanged;
+    }
+
+    /// <summary>
+    /// Costruisce ricorsivamente l'albero delle aree come nodi nel diagramma.
+    /// Restituisce la posizione Y corrente per il posizionamento.
+    /// </summary>
+    private double CostruisciAlbero(Area area, double x, double y, int livello)
+    {
+        // Crea nodo per l'area
+        var width = 200.0;
+        var height = 60.0;
+        var nodo = _diagram!.Nodes.Add(new NodeModel(new Point(x, y))
+        {
+            Title = area.Nome
+        });
+        nodo.Size = new Size(width, height);
+
+        _nodoAreaMap[nodo.Id] = area;
+
+        var yCorrente = y + height + 40;
+
+        // Se l'area è espansa e ha sotto-aree, aggiungi i figli
+        if (area.Tipo == TipoArea.Contenitore && _areeEspanse.Contains(area.Id) && area.SottoAreeIds.Any())
+        {
+            var xFiglio = x + 250;
+            foreach (var sottoAreaId in area.SottoAreeIds)
+            {
+                var sottoArea = Knonet.GetArea(sottoAreaId);
+                if (sottoArea == null) continue;
+
+                var yFiglio = yCorrente;
+                yCorrente = CostruisciAlbero(sottoArea, xFiglio, yFiglio, livello + 1);
+
+                // Crea connessione padre -> figlio
+                var nodoFiglio = _diagram.Nodes.LastOrDefault();
+                if (nodoFiglio != null)
+                {
+                    // Trova il nodo padre (potrebbe non essere l'ultimo)
+                    var nodoPadre = _diagram.Nodes.FirstOrDefault(n => _nodoAreaMap.ContainsKey(n.Id) && _nodoAreaMap[n.Id].Id == area.Id);
+                    if (nodoPadre != null)
+                    {
+                        var link = _diagram.Links.Add(new LinkModel(
+                            new SinglePortAnchor(nodoPadre.GetPort(PortAlignment.Right) ?? nodoPadre.AddPort(PortAlignment.Right)),
+                            new SinglePortAnchor(nodoFiglio.GetPort(PortAlignment.Left) ?? nodoFiglio.AddPort(PortAlignment.Left))
+                        ));
+                    }
+                }
+            }
+        }
+
+        return yCorrente;
+    }
+
+    private async void OnSelectionChanged(Blazor.Diagrams.Core.Models.Base.SelectableModel? model)
+    {
+        if (model is NodeModel node && _nodoAreaMap.TryGetValue(node.Id, out var area))
+        {
+            await OnAreaSelezionata.InvokeAsync(area);
+        }
+    }
+
+    /// <summary>
+    /// TODO: Il doppio click non è direttamente supportato da Blazor.Diagrams.
+    /// Come workaround, il doppio click su area foglia avviene dalla sidebar o dal pulsante switch.
+    /// </summary>
+
+    public void Dispose()
+    {
+        if (_diagram != null)
+        {
+            _diagram.SelectionChanged -= OnSelectionChanged;
+        }
+    }
+}

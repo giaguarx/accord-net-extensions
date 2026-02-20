@@ -1,0 +1,228 @@
+@page "/"
+@inject KnonetService Knonet
+@inject NavigationService Nav
+@inject IJSRuntime JS
+
+@* Pagina principale: alterna tra Vista Aree e Vista Grafo *@
+
+<div class="d-flex flex-grow-1 overflow-hidden w-100">
+    @* Sidebar sinistra *@
+    <div class="bg-light border-end d-flex flex-column flex-shrink-0"
+         style="width:@(_sidebarCollapsed ? "40px" : "320px"); transition: width 0.2s;">
+        <button class="btn btn-sm btn-outline-secondary w-100 rounded-0"
+                @onclick="() => _sidebarCollapsed = !_sidebarCollapsed">
+            @(_sidebarCollapsed ? ">" : "< Chiudi")
+        </button>
+        @if (!_sidebarCollapsed)
+        {
+            <div class="p-2 overflow-auto flex-grow-1">
+                <SidebarPanel ConcettoSelezionato="@_concettoSelezionato"
+                              ConnessioneSelezionata="@_connessioneSelezionata"
+                              AreaSelezionata="@_areaSelezionata"
+                              ConcettiSelezionati="@_concettiSelezionati"
+                              OnNuovoConcetto="ApriModaleConcetto"
+                              OnNuovaConnessione="ApriModaleConnessione"
+                              OnModificaConcetto="ModificaConcetto"
+                              OnEliminaConcetto="EliminaConcetto"
+                              OnModificaConnessione="ModificaConnessione"
+                              OnEliminaConnessione="EliminaConnessione"
+                              OnEsportaSelezione="EsportaSelezione"
+                              IsVistaGrafo="@Nav.IsVistaGrafo" />
+            </div>
+        }
+    </div>
+
+    @* Area centrale (canvas) *@
+    <div class="flex-grow-1 d-flex flex-column overflow-hidden position-relative">
+        @if (Nav.IsVistaGrafo && Nav.AreaFogliaSelezionataId.HasValue)
+        {
+            <VistaGrafo AreaId="@Nav.AreaFogliaSelezionataId.Value"
+                        OnConcettoSelezionato="SelezionaConcetto"
+                        OnConnessioneSelezionata="SelezionaConnessione"
+                        OnDeselezione="Deseleziona"
+                        OnNavigaAdArea="NavigaAdAreaEsterna" />
+        }
+        else
+        {
+            <VistaAree OnAreaSelezionata="SelezionaArea"
+                       OnAreaDoppioClick="DoppioClickArea"
+                       AreaSelezionataId="@Nav.AreaCorrenteId" />
+        }
+    </div>
+</div>
+
+@* Modali *@
+@if (_mostraModaleConcetto)
+{
+    <ModaleConcetto Concetto="@_concettoInModifica"
+                    AreaId="@(Nav.AreaFogliaSelezionataId ?? Guid.Empty)"
+                    OnSalva="SalvaConcetto"
+                    OnChiudi="() => _mostraModaleConcetto = false" />
+}
+
+@if (_mostraModaleConnessione)
+{
+    <ModaleConnessione Connessione="@_connessioneInModifica"
+                       ConcettoSorgenteId="@(_concettoSelezionato?.Id)"
+                       AreaId="@(Nav.AreaFogliaSelezionataId ?? Guid.Empty)"
+                       OnSalva="SalvaConnessione"
+                       OnChiudi="() => _mostraModaleConnessione = false" />
+}
+
+@code {
+    private bool _sidebarCollapsed = false;
+
+    // Stato selezione
+    private Concetto? _concettoSelezionato;
+    private Connessione? _connessioneSelezionata;
+    private Area? _areaSelezionata;
+    private List<Concetto> _concettiSelezionati = new();
+
+    // Stato modali
+    private bool _mostraModaleConcetto;
+    private bool _mostraModaleConnessione;
+    private Concetto? _concettoInModifica;
+    private Connessione? _connessioneInModifica;
+
+    protected override void OnInitialized()
+    {
+        Nav.OnChange += OnNavChange;
+        Knonet.OnChange += OnDataChange;
+    }
+
+    private void OnNavChange() => InvokeAsync(StateHasChanged);
+    private void OnDataChange() => InvokeAsync(StateHasChanged);
+
+    private void SelezionaConcetto(Concetto concetto)
+    {
+        _concettoSelezionato = concetto;
+        _connessioneSelezionata = null;
+        _concettiSelezionati.Clear();
+        StateHasChanged();
+    }
+
+    private void SelezionaConnessione(Connessione connessione)
+    {
+        _connessioneSelezionata = connessione;
+        _concettoSelezionato = null;
+        _concettiSelezionati.Clear();
+        StateHasChanged();
+    }
+
+    private void SelezionaArea(Area area)
+    {
+        _areaSelezionata = area;
+        Nav.SelezionaArea(area.Id, area.Tipo == TipoArea.Foglia);
+        StateHasChanged();
+    }
+
+    private void Deseleziona()
+    {
+        _concettoSelezionato = null;
+        _connessioneSelezionata = null;
+        _concettiSelezionati.Clear();
+        StateHasChanged();
+    }
+
+    private void DoppioClickArea(Area area)
+    {
+        if (area.Tipo == TipoArea.Foglia)
+        {
+            Nav.EntraVistaGrafo(area.Id);
+        }
+        else
+        {
+            Nav.NavigaAdArea(area.Id, false);
+        }
+    }
+
+    private void NavigaAdAreaEsterna((Guid areaId, Guid? concettoId) args)
+    {
+        Nav.ConcettoDaSelezionare = args.concettoId;
+        Nav.EntraVistaGrafo(args.areaId);
+    }
+
+    // === Gestione modali concetto ===
+
+    private void ApriModaleConcetto()
+    {
+        _concettoInModifica = null;
+        _mostraModaleConcetto = true;
+    }
+
+    private void ModificaConcetto(Concetto concetto)
+    {
+        _concettoInModifica = concetto;
+        _mostraModaleConcetto = true;
+    }
+
+    private void SalvaConcetto(Concetto concetto)
+    {
+        if (_concettoInModifica != null)
+        {
+            Knonet.AggiornaConcetto(concetto);
+        }
+        else
+        {
+            Knonet.AggiungiConcetto(concetto);
+        }
+        _mostraModaleConcetto = false;
+        _concettoSelezionato = concetto;
+    }
+
+    private void EliminaConcetto(Guid id)
+    {
+        Knonet.EliminaConcetto(id);
+        _concettoSelezionato = null;
+    }
+
+    // === Gestione modali connessione ===
+
+    private void ApriModaleConnessione()
+    {
+        _connessioneInModifica = null;
+        _mostraModaleConnessione = true;
+    }
+
+    private void ModificaConnessione(Connessione connessione)
+    {
+        _connessioneInModifica = connessione;
+        _mostraModaleConnessione = true;
+    }
+
+    private void SalvaConnessione(Connessione connessione)
+    {
+        if (_connessioneInModifica != null)
+        {
+            Knonet.AggiornaConnessione(connessione);
+        }
+        else
+        {
+            Knonet.AggiungiConnessione(connessione);
+        }
+        _mostraModaleConnessione = false;
+    }
+
+    private void EliminaConnessione(Guid id)
+    {
+        Knonet.EliminaConnessione(id);
+        _connessioneSelezionata = null;
+    }
+
+    private async Task EsportaSelezione()
+    {
+        if (!_concettiSelezionati.Any()) return;
+
+        var json = Knonet.EsportaSelezioneKnn(_concettiSelezionati.Select(c => c.Id));
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+        var base64 = Convert.ToBase64String(bytes);
+        await JS.InvokeVoidAsync("eval",
+            $"var a=document.createElement('a');a.href='data:application/json;base64,{base64}';a.download='selezione.knn';a.click();");
+    }
+
+    public void Dispose()
+    {
+        Nav.OnChange -= OnNavChange;
+        Knonet.OnChange -= OnDataChange;
+    }
+}

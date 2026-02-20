@@ -1,0 +1,153 @@
+@inherits LayoutComponentBase
+@inject KnonetService Knonet
+@inject NavigationService Nav
+@inject IJSRuntime JS
+
+<div class="knonet-app d-flex flex-column vh-100">
+    @* Navbar superiore *@
+    <nav class="navbar navbar-dark bg-dark px-3 py-1 flex-shrink-0">
+        <div class="d-flex align-items-center gap-2">
+            <span class="navbar-brand mb-0 fw-bold" style="font-size:1.1rem;">Knonet</span>
+
+            @* Pulsanti navigazione cronologia *@
+            <button class="btn btn-sm btn-outline-light" disabled="@(!Nav.PuoTornareIndietro)" @onclick="Nav.TornaIndietro" title="Indietro">
+                &larr;
+            </button>
+            <button class="btn btn-sm btn-outline-light" disabled="@(!Nav.PuoAndareAvanti)" @onclick="Nav.VaiAvanti" title="Avanti">
+                &rarr;
+            </button>
+
+            @* Breadcrumb *@
+            <nav aria-label="breadcrumb" class="ms-2">
+                <ol class="breadcrumb mb-0 small">
+                    @if (Nav.AreaCorrenteId.HasValue)
+                    {
+                        var percorso = Knonet.GetPercorsoArea(Nav.AreaCorrenteId.Value);
+                        @foreach (var area in percorso)
+                        {
+                            var isLast = area.Id == percorso.Last().Id;
+                            var currentArea = area;
+                            <li class="breadcrumb-item @(isLast ? "active text-white" : "")">
+                                @if (!isLast)
+                                {
+                                    <a href="#" class="text-info text-decoration-none"
+                                       @onclick="() => ClickBreadcrumb(currentArea)" @onclick:preventDefault>@currentArea.Nome</a>
+                                }
+                                else
+                                {
+                                    @currentArea.Nome
+                                }
+                            </li>
+                        }
+                    }
+                    else
+                    {
+                        <li class="breadcrumb-item active text-white">Knonet</li>
+                    }
+                </ol>
+            </nav>
+        </div>
+
+        <div class="d-flex align-items-center gap-2">
+            @* Switch Vista Aree / Vista Grafo *@
+            @{
+                var canSwitchToGrafo = Nav.AreaFogliaSelezionataId.HasValue;
+            }
+            <div class="btn-group btn-group-sm" role="group">
+                <button class="btn @(!Nav.IsVistaGrafo ? "btn-info" : "btn-outline-info")"
+                        @onclick="() => Nav.TornaVistaAree()">
+                    Vista Aree
+                </button>
+                <button class="btn @(Nav.IsVistaGrafo ? "btn-info" : "btn-outline-info")"
+                        disabled="@(!canSwitchToGrafo)"
+                        title="@(!canSwitchToGrafo ? "Seleziona un'area foglia per visualizzarne il grafo" : "Visualizza grafo concetti")"
+                        @onclick="SwitchToGrafo">
+                    Vista Grafo
+                </button>
+            </div>
+
+            @* Link pagine *@
+            <a href="/versioni-pesi" class="btn btn-sm btn-outline-light">Pesi</a>
+            <a href="/analisi-scelte" class="btn btn-sm btn-outline-light">Scelte</a>
+
+            @* Pulsanti Export/Import *@
+            <button class="btn btn-sm btn-outline-warning" @onclick="EsportaJson" title="Esporta JSON">
+                Esporta
+            </button>
+            <label class="btn btn-sm btn-outline-warning mb-0" title="Importa JSON">
+                Importa
+                <InputFile OnChange="ImportaJson" style="display:none" accept=".json" />
+            </label>
+        </div>
+    </nav>
+
+    @* Contenuto principale *@
+    <div class="flex-grow-1 d-flex overflow-hidden">
+        @Body
+    </div>
+</div>
+
+<div id="blazor-error-ui">
+    Si è verificato un errore.
+    <a href="" class="reload">Ricarica</a>
+    <a class="dismiss">X</a>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Nav.OnChange += OnNavChange;
+        Knonet.OnChange += OnDataChange;
+
+        // Naviga alla radice all'avvio
+        var radice = Knonet.GetAreaRadice();
+        if (radice != null && !Nav.AreaCorrenteId.HasValue)
+        {
+            Nav.NavigaAdArea(radice.Id, false);
+        }
+    }
+
+    private void OnNavChange() => InvokeAsync(StateHasChanged);
+    private void OnDataChange() => InvokeAsync(StateHasChanged);
+
+    private void ClickBreadcrumb(Area area)
+    {
+        Nav.SelezionaArea(area.Id, area.Tipo == TipoArea.Foglia);
+        if (area.Tipo != TipoArea.Foglia)
+        {
+            Nav.TornaVistaAree();
+        }
+    }
+
+    private void SwitchToGrafo()
+    {
+        if (Nav.AreaFogliaSelezionataId.HasValue)
+        {
+            Nav.EntraVistaGrafo(Nav.AreaFogliaSelezionataId.Value);
+        }
+    }
+
+    private async Task EsportaJson()
+    {
+        var json = Knonet.EsportaJson();
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+        var base64 = Convert.ToBase64String(bytes);
+        await JS.InvokeVoidAsync("eval",
+            $"var a=document.createElement('a');a.href='data:application/json;base64,{base64}';a.download='knonet-export.json';a.click();");
+    }
+
+    private async Task ImportaJson(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+        using var reader = new System.IO.StreamReader(stream);
+        var json = await reader.ReadToEndAsync();
+        Knonet.ImportaJson(json);
+    }
+
+    public void Dispose()
+    {
+        Nav.OnChange -= OnNavChange;
+        Knonet.OnChange -= OnDataChange;
+    }
+}

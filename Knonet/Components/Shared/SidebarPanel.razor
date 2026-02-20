@@ -1,0 +1,236 @@
+@inject KnonetService Knonet
+
+@* Pannello sidebar contestuale: mostra proprietà o azioni in base alla selezione *@
+
+@if (ConcettoSelezionato != null)
+{
+    @* Proprietà del concetto selezionato *@
+    <h6 class="border-bottom pb-1">Concetto selezionato</h6>
+    <div class="small">
+        <p class="fw-bold mb-1">@ConcettoSelezionato.Titolo</p>
+        <p class="text-muted mb-1">@ConcettoSelezionato.Descrizione</p>
+
+        <div class="mb-1">
+            <span class="badge" style="background-color: @ConcettoSelezionato.Tipologia.Colore()">
+                @ConcettoSelezionato.Tipologia
+            </span>
+            @if (!ConcettoSelezionato.IsNativo)
+            {
+                <span class="badge bg-secondary ms-1">Ospite</span>
+            }
+        </div>
+
+        <table class="table table-sm table-borderless mb-2">
+            <tbody>
+                <tr><td class="text-muted">Peso</td><td>@ConcettoSelezionato.PesoEffettivo.ToString("F2")</td></tr>
+                <tr><td class="text-muted">Creato</td><td>@ConcettoSelezionato.DataCreazione.ToString("dd/MM/yyyy")</td></tr>
+                @if (ConcettoSelezionato.Tags.Any())
+                {
+                    <tr>
+                        <td class="text-muted">Tags</td>
+                        <td>
+                            @foreach (var tag in ConcettoSelezionato.Tags)
+                            {
+                                <span class="badge bg-info me-1">@tag</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @if (ConcettoSelezionato.IsNativo)
+        {
+            <div class="d-flex gap-1">
+                <button class="btn btn-sm btn-outline-primary" @onclick="() => OnModificaConcetto.InvokeAsync(ConcettoSelezionato)">
+                    Modifica
+                </button>
+                <button class="btn btn-sm btn-outline-danger" @onclick="ConfermaEliminaConcetto">
+                    Elimina
+                </button>
+            </div>
+        }
+        else
+        {
+            <p class="text-muted fst-italic small">Concetto ospite - non modificabile da questa area</p>
+        }
+
+        @if (_confermaElimina)
+        {
+            <div class="alert alert-danger mt-2 p-2 small">
+                Sei sicuro di voler eliminare questo concetto?
+                <div class="mt-1">
+                    <button class="btn btn-sm btn-danger me-1" @onclick="() => OnEliminaConcetto.InvokeAsync(ConcettoSelezionato.Id)">
+                        Conferma
+                    </button>
+                    <button class="btn btn-sm btn-secondary" @onclick="() => _confermaElimina = false">
+                        Annulla
+                    </button>
+                </div>
+            </div>
+        }
+
+        @* Connessioni del concetto *@
+        @{
+            var connessioni = Knonet.GetConnessioniPerConcetti(new[] { ConcettoSelezionato.Id });
+        }
+        @if (connessioni.Any())
+        {
+            <h6 class="mt-3 border-bottom pb-1">Connessioni (@connessioni.Count)</h6>
+            @foreach (var conn in connessioni)
+            {
+                var altro = conn.ConcettoSorgenteId == ConcettoSelezionato.Id
+                    ? Knonet.GetConcetto(conn.ConcettoDestinazioneId)
+                    : Knonet.GetConcetto(conn.ConcettoSorgenteId);
+                <div class="border rounded p-1 mb-1 small" style="cursor:pointer"
+                     @onclick="() => OnModificaConnessione.InvokeAsync(conn)">
+                    <span class="text-muted">@conn.Tipologia.Etichetta()</span>
+                    @if (conn.IsBidirezionale) { <span class="text-muted"> (bidi)</span> }
+                    <br />
+                    <span>@(altro?.Titolo ?? "?")</span>
+                </div>
+            }
+        }
+    </div>
+}
+else if (ConnessioneSelezionata != null)
+{
+    @* Proprietà della connessione selezionata *@
+    <h6 class="border-bottom pb-1">Connessione selezionata</h6>
+    <div class="small">
+        @{
+            var sorgente = Knonet.GetConcetto(ConnessioneSelezionata.ConcettoSorgenteId);
+            var destinazione = Knonet.GetConcetto(ConnessioneSelezionata.ConcettoDestinazioneId);
+        }
+        <p class="mb-1"><strong>Da:</strong> @(sorgente?.Titolo ?? "?")</p>
+        <p class="mb-1"><strong>A:</strong> @(destinazione?.Titolo ?? "?")</p>
+        <p class="mb-1">
+            <strong>Tipo:</strong> @ConnessioneSelezionata.Tipologia.Etichetta()
+            @if (ConnessioneSelezionata.IsBidirezionale) { <span class="badge bg-info ms-1">Bidirezionale</span> }
+        </p>
+        <p class="mb-1"><strong>Peso:</strong> @ConnessioneSelezionata.Peso.ToString("F2")</p>
+        @if (!string.IsNullOrEmpty(ConnessioneSelezionata.Nota))
+        {
+            <p class="mb-1"><strong>Nota:</strong> @ConnessioneSelezionata.Nota</p>
+        }
+        <div class="d-flex gap-1 mt-2">
+            <button class="btn btn-sm btn-outline-primary" @onclick="() => OnModificaConnessione.InvokeAsync(ConnessioneSelezionata)">
+                Modifica
+            </button>
+            <button class="btn btn-sm btn-outline-danger" @onclick="() => OnEliminaConnessione.InvokeAsync(ConnessioneSelezionata.Id)">
+                Elimina
+            </button>
+        </div>
+    </div>
+}
+else if (ConcettiSelezionati != null && ConcettiSelezionati.Any())
+{
+    @* Selezione multipla *@
+    <h6 class="border-bottom pb-1">Selezione multipla (@ConcettiSelezionati.Count)</h6>
+    <div class="small">
+        @foreach (var c in ConcettiSelezionati)
+        {
+            <div class="mb-1">
+                <span class="badge" style="background-color: @c.Tipologia.Colore()">@c.Tipologia</span>
+                @c.Titolo
+            </div>
+        }
+        <div class="mt-2">
+            <button class="btn btn-sm btn-outline-primary" @onclick="() => OnEsportaSelezione.InvokeAsync()">
+                Salva .knn
+            </button>
+        </div>
+    </div>
+}
+else if (AreaSelezionata != null && !IsVistaGrafo)
+{
+    @* Proprietà area selezionata (vista aree) *@
+    <h6 class="border-bottom pb-1">Area selezionata</h6>
+    <div class="small">
+        <p class="fw-bold mb-1">@AreaSelezionata.Nome</p>
+        <p class="text-muted mb-1">@AreaSelezionata.Descrizione</p>
+        <table class="table table-sm table-borderless mb-0">
+            <tbody>
+                <tr>
+                    <td class="text-muted">Tipo</td>
+                    <td>
+                        @if (AreaSelezionata.Tipo == TipoArea.Foglia)
+                        {
+                            <span class="badge bg-success">Foglia</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-primary">Contenitore</span>
+                        }
+                    </td>
+                </tr>
+                <tr><td class="text-muted">Accesso</td><td>@AreaSelezionata.Accesso.Etichetta()</td></tr>
+                <tr>
+                    <td class="text-muted">Colore</td>
+                    <td><span class="d-inline-block rounded" style="width:20px;height:20px;background:@AreaSelezionata.Colore"></span></td>
+                </tr>
+                @if (AreaSelezionata.Tipo == TipoArea.Foglia)
+                {
+                    <tr><td class="text-muted">Concetti</td><td>@AreaSelezionata.ConcettiIds.Count</td></tr>
+                }
+                else
+                {
+                    <tr><td class="text-muted">Sotto-aree</td><td>@AreaSelezionata.SottoAreeIds.Count</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+else
+{
+    @* Pannello azioni predefinito *@
+    <h6 class="border-bottom pb-1">Azioni</h6>
+    @if (IsVistaGrafo)
+    {
+        <button class="btn btn-sm btn-primary w-100 mb-1" @onclick="() => OnNuovoConcetto.InvokeAsync()">
+            + Nuovo Concetto
+        </button>
+        <button class="btn btn-sm btn-outline-primary w-100 mb-1" @onclick="() => OnNuovaConnessione.InvokeAsync()">
+            + Nuova Connessione
+        </button>
+
+        <h6 class="mt-3 border-bottom pb-1">Filtri per tipologia</h6>
+        <div class="small">
+            @foreach (var tipo in Enum.GetValues<TipologiaConcetto>())
+            {
+                <div class="form-check">
+                    <span class="d-inline-block rounded me-1" style="width:12px;height:12px;background:@tipo.Colore()"></span>
+                    <label class="form-check-label">@tipo (@tipo.PesoDefault().ToString("F2"))</label>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <p class="text-muted small">Seleziona un'area nel grafo per vederne le proprietà.</p>
+        <p class="text-muted small">Doppio click su un'area foglia per entrare nella Vista Grafo.</p>
+    }
+}
+
+@code {
+    [Parameter] public Concetto? ConcettoSelezionato { get; set; }
+    [Parameter] public Connessione? ConnessioneSelezionata { get; set; }
+    [Parameter] public Area? AreaSelezionata { get; set; }
+    [Parameter] public List<Concetto> ConcettiSelezionati { get; set; } = new();
+    [Parameter] public bool IsVistaGrafo { get; set; }
+
+    [Parameter] public EventCallback OnNuovoConcetto { get; set; }
+    [Parameter] public EventCallback OnNuovaConnessione { get; set; }
+    [Parameter] public EventCallback<Concetto> OnModificaConcetto { get; set; }
+    [Parameter] public EventCallback<Guid> OnEliminaConcetto { get; set; }
+    [Parameter] public EventCallback<Connessione> OnModificaConnessione { get; set; }
+    [Parameter] public EventCallback<Guid> OnEliminaConnessione { get; set; }
+    [Parameter] public EventCallback OnEsportaSelezione { get; set; }
+
+    private bool _confermaElimina;
+
+    private void ConfermaEliminaConcetto()
+    {
+        _confermaElimina = true;
+    }
+}

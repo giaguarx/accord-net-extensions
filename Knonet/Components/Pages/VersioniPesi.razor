@@ -1,0 +1,176 @@
+@page "/versioni-pesi"
+@inject KnonetService Knonet
+
+<PageTitle>Knonet - Versioni Pesi</PageTitle>
+
+<div class="container-fluid p-3">
+    <h4>Versioni Pesi Epistemici</h4>
+    <p class="text-muted">Gestisci le versioni personalizzate dei pesi epistemici per le tipologie di concetto.</p>
+
+    <div class="row">
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>Versioni disponibili</strong>
+                    <button class="btn btn-sm btn-primary" @onclick="CreaNuovaVersione">+ Nuova</button>
+                </div>
+                <div class="list-group list-group-flush">
+                    @foreach (var versione in Knonet.VersioniPesi)
+                    {
+                        var v = versione;
+                        var isAttiva = Knonet.VersionePesiAttivaId == v.Id;
+                        var isSelezionata = _versioneSelezionata?.Id == v.Id;
+                        <div class="list-group-item @(isSelezionata ? "active" : "") d-flex justify-content-between align-items-center"
+                             style="cursor:pointer;" @onclick="() => SelezionaVersione(v)">
+                            <div>
+                                <div class="fw-bold">@v.Nome</div>
+                                <div class="small @(isSelezionata ? "" : "text-muted")">@v.Descrizione</div>
+                            </div>
+                            @if (isAttiva)
+                            {
+                                <span class="badge bg-success">Attiva</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-8">
+            @if (_versioneSelezionata != null)
+            {
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <div>
+                            <strong>@_versioneSelezionata.Nome</strong>
+                            @if (Knonet.VersionePesiAttivaId == _versioneSelezionata.Id)
+                            {
+                                <span class="badge bg-success ms-2">Attiva</span>
+                            }
+                        </div>
+                        @if (Knonet.VersionePesiAttivaId != _versioneSelezionata.Id)
+                        {
+                            <button class="btn btn-sm btn-success" @onclick="AttivaVersione">Attiva questa versione</button>
+                        }
+                    </div>
+                    <div class="card-body">
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th>Tipologia</th>
+                                    <th>Peso Default</th>
+                                    <th style="width:200px;">Peso Personalizzato</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var tipo in Enum.GetValues<TipologiaConcetto>())
+                                {
+                                    var currentTipo = tipo;
+                                    var pesoCorrente = _versioneSelezionata.Pesi.GetValueOrDefault(currentTipo, currentTipo.PesoDefault());
+                                    <tr>
+                                        <td>
+                                            <span class="d-inline-block rounded me-1" style="width:12px;height:12px;background:@currentTipo.Colore()"></span>
+                                            @currentTipo
+                                        </td>
+                                        <td class="text-muted">@currentTipo.PesoDefault().ToString("F2")</td>
+                                        <td>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <input type="range" class="form-range flex-grow-1" min="0" max="1" step="0.05"
+                                                       value="@pesoCorrente.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                       @onchange="e => AggiornaPeso(currentTipo, e)" />
+                                                <span class="badge bg-secondary" style="min-width:40px;">
+                                                    @pesoCorrente.ToString("F2")
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            @if (Math.Abs(pesoCorrente - currentTipo.PesoDefault()) > 0.01)
+                                            {
+                                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => ResetPeso(currentTipo)"
+                                                        title="Ripristina default">
+                                                    Reset
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="text-muted p-3">Seleziona una versione dalla lista per modificarne i pesi.</div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private VersionePesi? _versioneSelezionata;
+
+    protected override void OnInitialized()
+    {
+        Knonet.OnChange += OnDataChange;
+
+        // Seleziona la versione attiva di default
+        _versioneSelezionata = Knonet.GetVersionePesiAttiva() ?? Knonet.VersioniPesi.FirstOrDefault();
+    }
+
+    private void OnDataChange() => InvokeAsync(StateHasChanged);
+
+    private void SelezionaVersione(VersionePesi versione)
+    {
+        _versioneSelezionata = versione;
+    }
+
+    private void CreaNuovaVersione()
+    {
+        // Crea dalla versione attiva come template
+        var template = _versioneSelezionata ?? Knonet.GetVersionePesiAttiva();
+        var nuova = new VersionePesi
+        {
+            Nome = "Nuova versione",
+            Descrizione = "Copia di " + (template?.Nome ?? "default")
+        };
+        foreach (var tipo in Enum.GetValues<TipologiaConcetto>())
+        {
+            nuova.Pesi[tipo] = template?.Pesi.GetValueOrDefault(tipo, tipo.PesoDefault()) ?? tipo.PesoDefault();
+        }
+        Knonet.AggiungiVersionePesi(nuova);
+        _versioneSelezionata = nuova;
+    }
+
+    private void AttivaVersione()
+    {
+        if (_versioneSelezionata != null)
+        {
+            Knonet.AttivaVersionePesi(_versioneSelezionata.Id);
+        }
+    }
+
+    private void AggiornaPeso(TipologiaConcetto tipo, ChangeEventArgs e)
+    {
+        if (_versioneSelezionata == null) return;
+        if (double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var val))
+        {
+            _versioneSelezionata.Pesi[tipo] = Math.Clamp(val, 0, 1);
+            Knonet.AggiornaVersionePesi(_versioneSelezionata);
+        }
+    }
+
+    private void ResetPeso(TipologiaConcetto tipo)
+    {
+        if (_versioneSelezionata == null) return;
+        _versioneSelezionata.Pesi[tipo] = tipo.PesoDefault();
+        Knonet.AggiornaVersionePesi(_versioneSelezionata);
+    }
+
+    public void Dispose()
+    {
+        Knonet.OnChange -= OnDataChange;
+    }
+}
