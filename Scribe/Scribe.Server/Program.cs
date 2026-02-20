@@ -18,6 +18,11 @@ builder.Services.AddScoped<IAgentService, AgentService>();
 builder.Services.AddScoped<IOperationService, OperationService>();
 builder.Services.AddScoped<IReleaseService, ReleaseService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
+
+// Playwright executor: singleton so the same browser instance is shared across operations
+builder.Services.AddSingleton<PlaywrightExecutorService>();
+
+// Register the orchestrator – it receives PlaywrightExecutorService via ctor injection
 builder.Services.AddHostedService<AgentOrchestratorService>();
 
 // ── ASP.NET Core ────────────────────────────────────────────────────────────

@@ -1,0 +1,69 @@
+@page
+@model Scribe.DemoErp.Pages.Clienti.ClientiIndexModel
+@{
+    ViewData["Title"] = "Clienti";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">Clienti</h1>
+    <a href="/Clienti/Nuovo" class="btn btn-primary">+ Nuovo Cliente</a>
+</div>
+
+<!-- Search form – id and name attributes are critical for Playwright targeting -->
+<form method="get" class="mb-4" id="form-ricerca-cliente">
+    <div class="input-group" style="max-width:450px">
+        <input type="text" id="Ricerca" name="Ricerca"
+               class="form-control"
+               placeholder="Cerca per nome, cognome, email o codice fiscale..."
+               value="@Model.Ricerca" />
+        <button type="submit" class="btn btn-outline-primary" id="btn-cerca">
+            🔍 Cerca
+        </button>
+    </div>
+</form>
+
+@if (!string.IsNullOrWhiteSpace(Model.Ricerca))
+{
+    <div class="alert alert-info" id="risultati-ricerca">
+        Risultati per "<strong>@Model.Ricerca</strong>": @Model.Clienti.Count trovati
+    </div>
+}
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle" id="tabella-clienti">
+        <thead class="table-dark">
+            <tr>
+                <th>ID</th>
+                <th>Nome Completo</th>
+                <th>Email</th>
+                <th>Telefono</th>
+                <th>Codice Fiscale</th>
+                <th>Creato il</th>
+            </tr>
+        </thead>
+        <tbody>
+            @if (Model.Clienti.Count == 0)
+            {
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-4" id="nessun-risultato">
+                        Nessun cliente trovato
+                    </td>
+                </tr>
+            }
+            else
+            {
+                @foreach (var c in Model.Clienti)
+                {
+                    <tr>
+                        <td><code>@c.Id</code></td>
+                        <td><strong>@c.NomeCompleto</strong></td>
+                        <td>@c.Email</td>
+                        <td>@c.Telefono</td>
+                        <td><code>@c.CodiceFiscale</code></td>
+                        <td class="text-muted small">@c.DataCreazione.ToString("dd/MM/yyyy")</td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>

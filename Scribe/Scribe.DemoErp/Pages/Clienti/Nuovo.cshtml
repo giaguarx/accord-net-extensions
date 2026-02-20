@@ -1,0 +1,69 @@
+@page
+@model Scribe.DemoErp.Pages.Clienti.NuovoClienteModel
+@{
+    ViewData["Title"] = "Nuovo Cliente";
+}
+
+<div class="d-flex align-items-center gap-3 mb-4">
+    <a href="/Clienti" class="btn btn-outline-secondary btn-sm">← Clienti</a>
+    <h1 class="h3 mb-0">Nuovo Cliente</h1>
+</div>
+
+@if (Model.Salvato)
+{
+    <div class="alert alert-success d-flex align-items-center gap-2" id="conferma-salvataggio">
+        <span style="font-size:1.3rem">✅</span>
+        <div>
+            Cliente <strong id="nome-salvato">@Model.NomeSalvato</strong> inserito con successo!
+            ID assegnato: <code id="id-cliente">@Model.IdSalvato</code>
+        </div>
+    </div>
+}
+
+<div class="card" style="max-width:600px">
+    <div class="card-body">
+        <form method="post" id="form-nuovo-cliente">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label for="Nome" class="form-label">Nome *</label>
+                    <input type="text" id="Nome" name="Input.Nome"
+                           class="form-control @(Model.ModelState.ContainsKey("Input.Nome") ? "is-invalid" : "")"
+                           value="@Model.Input.Nome" />
+                    <div class="invalid-feedback">Il nome è obbligatorio</div>
+                </div>
+                <div class="col-md-6">
+                    <label for="Cognome" class="form-label">Cognome *</label>
+                    <input type="text" id="Cognome" name="Input.Cognome"
+                           class="form-control"
+                           value="@Model.Input.Cognome" />
+                </div>
+                <div class="col-md-6">
+                    <label for="Email" class="form-label">Email *</label>
+                    <input type="email" id="Email" name="Input.Email"
+                           class="form-control"
+                           value="@Model.Input.Email" />
+                </div>
+                <div class="col-md-6">
+                    <label for="Telefono" class="form-label">Telefono</label>
+                    <input type="text" id="Telefono" name="Input.Telefono"
+                           class="form-control"
+                           value="@Model.Input.Telefono" />
+                </div>
+                <div class="col-md-6">
+                    <label for="CodiceFiscale" class="form-label">Codice Fiscale</label>
+                    <input type="text" id="CodiceFiscale" name="Input.CodiceFiscale"
+                           class="form-control text-uppercase"
+                           maxlength="16"
+                           value="@Model.Input.CodiceFiscale" />
+                </div>
+            </div>
+
+            <div class="mt-4 d-flex gap-2">
+                <button type="submit" class="btn btn-primary" id="btn-salva-cliente">
+                    💾 Salva Cliente
+                </button>
+                <a href="/Clienti" class="btn btn-outline-secondary">Annulla</a>
+            </div>
+        </form>
+    </div>
+</div>

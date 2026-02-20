@@ -1,0 +1,48 @@
+@page
+@model Scribe.DemoErp.Pages.Ordini.OrdiniIndexModel
+@{
+    ViewData["Title"] = "Ordini";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">Ordini</h1>
+    <a href="/Ordini/Nuovo" class="btn btn-success">+ Nuovo Ordine</a>
+</div>
+
+<div class="table-responsive">
+    <table class="table table-hover align-middle" id="tabella-ordini">
+        <thead class="table-dark">
+            <tr>
+                <th>Numero</th>
+                <th>Cliente</th>
+                <th>Data</th>
+                <th>Articoli</th>
+                <th>Importo</th>
+                <th>Stato</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var o in Model.Ordini)
+            {
+                <tr>
+                    <td><code>@o.NumeroOrdine</code></td>
+                    <td>@o.ClienteNome</td>
+                    <td class="text-muted small">@o.DataOrdine.ToString("dd/MM/yyyy")</td>
+                    <td class="small">@o.Articoli</td>
+                    <td><strong>€@o.Importo.ToString("N2")</strong></td>
+                    <td><span class="badge @StatoBadge(o.Stato)">@o.Stato</span></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@functions {
+    string StatoBadge(string stato) => stato switch
+    {
+        "Confermato"     => "bg-success",
+        "In Lavorazione" => "bg-primary",
+        "Nuovo"          => "bg-secondary",
+        _                => "bg-light text-dark border"
+    };
+}

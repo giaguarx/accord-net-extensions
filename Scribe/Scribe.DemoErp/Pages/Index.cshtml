@@ -1,0 +1,97 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Dashboard";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="h3 mb-0">Dashboard</h1>
+    <span class="text-muted small">@DateTime.Now.ToString("dddd dd MMMM yyyy", new System.Globalization.CultureInfo("it-IT"))</span>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-3">
+        <div class="stat-card stat-blue">
+            <div class="stat-icon">👥</div>
+            <div class="stat-value" id="stat-clienti">@Model.TotaleClienti</div>
+            <div class="stat-label">Clienti</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card stat-green">
+            <div class="stat-icon">📦</div>
+            <div class="stat-value" id="stat-ordini">@Model.TotaleOrdini</div>
+            <div class="stat-label">Ordini</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card stat-orange">
+            <div class="stat-icon">🔄</div>
+            <div class="stat-value">@Model.OrdiniInLavorazione</div>
+            <div class="stat-label">In Lavorazione</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card stat-purple">
+            <div class="stat-icon">💶</div>
+            <div class="stat-value">€@Model.FatturatoTotale.ToString("N0")</div>
+            <div class="stat-label">Fatturato</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Ultimi Ordini</strong>
+                <a href="/Ordini" class="btn btn-outline-primary btn-sm">Vedi tutti</a>
+            </div>
+            <div class="card-body p-0">
+                <table class="table table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Numero</th>
+                            <th>Cliente</th>
+                            <th>Importo</th>
+                            <th>Stato</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var o in Model.UltimiOrdini)
+                        {
+                            <tr>
+                                <td><code>@o.NumeroOrdine</code></td>
+                                <td>@o.ClienteNome</td>
+                                <td>€@o.Importo.ToString("N2")</td>
+                                <td><span class="badge @StatoBadge(o.Stato)">@o.Stato</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Accesso Rapido</strong>
+            </div>
+            <div class="card-body d-flex flex-column gap-2">
+                <a href="/Ordini/Nuovo" class="btn btn-success">+ Nuovo Ordine</a>
+                <a href="/Clienti/Nuovo" class="btn btn-outline-primary">+ Nuovo Cliente</a>
+                <a href="/Clienti" class="btn btn-outline-secondary">🔍 Ricerca Cliente</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@functions {
+    string StatoBadge(string stato) => stato switch
+    {
+        "Confermato"      => "bg-success",
+        "In Lavorazione"  => "bg-primary",
+        "Nuovo"           => "bg-secondary",
+        _                 => "bg-light text-dark border"
+    };
+}

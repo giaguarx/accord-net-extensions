@@ -1,0 +1,76 @@
+@page
+@model Scribe.DemoErp.Pages.Ordini.NuovoOrdineModel
+@{
+    ViewData["Title"] = "Nuovo Ordine";
+}
+
+<div class="d-flex align-items-center gap-3 mb-4">
+    <a href="/Ordini" class="btn btn-outline-secondary btn-sm">← Ordini</a>
+    <h1 class="h3 mb-0">Nuovo Ordine</h1>
+</div>
+
+@if (Model.Salvato)
+{
+    <div class="alert alert-success d-flex align-items-center gap-2" id="conferma-ordine">
+        <span style="font-size:1.3rem">✅</span>
+        <div>
+            Ordine <strong id="numero-ordine">@Model.NumeroOrdine</strong> inserito con successo
+            per il cliente <strong>@Model.ClienteNome</strong>!
+        </div>
+    </div>
+}
+
+<div class="card" style="max-width:600px">
+    <div class="card-body">
+        <form method="post" id="form-nuovo-ordine">
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label for="ClienteId" class="form-label">Cliente *</label>
+                    <select id="ClienteId" name="Input.ClienteId" class="form-select">
+                        <option value="">-- Seleziona cliente --</option>
+                        @foreach (var c in Model.ClientiDisponibili)
+                        {
+                            <option value="@c.Id"
+                                    selected="@(Model.Input.ClienteId == c.Id)">
+                                @c.NomeCompleto
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label for="DataOrdine" class="form-label">Data Ordine *</label>
+                    <input type="date" id="DataOrdine" name="Input.DataOrdine"
+                           class="form-control"
+                           value="@Model.Input.DataOrdine.ToString("yyyy-MM-dd")" />
+                </div>
+                <div class="col-12">
+                    <label for="Articoli" class="form-label">Articoli *</label>
+                    <input type="text" id="Articoli" name="Input.Articoli"
+                           class="form-control"
+                           placeholder="Es. 10x Prodotto Alpha, 5x Prodotto Beta"
+                           value="@Model.Input.Articoli" />
+                </div>
+                <div class="col-md-4">
+                    <label for="Importo" class="form-label">Importo (€)</label>
+                    <input type="number" id="Importo" name="Input.Importo"
+                           class="form-control"
+                           step="0.01" min="0"
+                           value="@Model.Input.Importo" />
+                </div>
+                <div class="col-12">
+                    <label for="Note" class="form-label">Note</label>
+                    <textarea id="Note" name="Input.Note"
+                              class="form-control" rows="2"
+                              placeholder="Note aggiuntive...">@Model.Input.Note</textarea>
+                </div>
+            </div>
+
+            <div class="mt-4 d-flex gap-2">
+                <button type="submit" class="btn btn-success" id="btn-salva-ordine">
+                    💾 Salva Ordine
+                </button>
+                <a href="/Ordini" class="btn btn-outline-secondary">Annulla</a>
+            </div>
+        </form>
+    </div>
+</div>

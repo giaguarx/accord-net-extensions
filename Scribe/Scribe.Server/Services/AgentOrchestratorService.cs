@@ -6,18 +6,23 @@ using Scribe.Shared.Models;
 namespace Scribe.Server.Services;
 
 /// <summary>
-/// Background service that polls for scheduled operations and drives agent execution.
-/// In the MVP this uses a simulation loop; real RDP/VNC + GPT-4o calls are plugged in via IAgentExecutor.
+/// Background service that polls for scheduled operations and drives agent execution
+/// via Playwright browser automation on the local machine.
 /// </summary>
 public class AgentOrchestratorService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly PlaywrightExecutorService _playwright;
     private readonly ILogger<AgentOrchestratorService> _logger;
     private const int PollIntervalMs = 5_000;
 
-    public AgentOrchestratorService(IServiceScopeFactory scopeFactory, ILogger<AgentOrchestratorService> logger)
+    public AgentOrchestratorService(
+        IServiceScopeFactory scopeFactory,
+        PlaywrightExecutorService playwright,
+        ILogger<AgentOrchestratorService> logger)
     {
         _scopeFactory = scopeFactory;
+        _playwright   = playwright;
         _logger       = logger;
     }
 
@@ -43,12 +48,11 @@ public class AgentOrchestratorService : BackgroundService
     private async Task DispatchScheduledOperationsAsync(CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ScribeDbContext>();
+        var db    = scope.ServiceProvider.GetRequiredService<ScribeDbContext>();
         var email = scope.ServiceProvider.GetRequiredService<IEmailService>();
 
         var now = DateTime.UtcNow;
 
-        // Find scheduled operations whose time has come and whose agent is Available
         var ready = await db.Operations
             .Include(o => o.Agent)
             .Include(o => o.Steps).ThenInclude(s => s.AppAction)
@@ -60,20 +64,31 @@ public class AgentOrchestratorService : BackgroundService
 
         foreach (var op in ready)
         {
-            await StartOperationAsync(db, email, op, ct);
+            // Run each operation on its own Task so multiple agents can execute in parallel
+            _ = Task.Run(() => RunOperationAsync(op.Id, ct), ct);
         }
     }
 
-    private async Task StartOperationAsync(
-        ScribeDbContext db, IEmailService email, Operation op, CancellationToken ct)
+    private async Task RunOperationAsync(int operationId, CancellationToken ct)
     {
+        using var scope = _scopeFactory.CreateScope();
+        var db    = scope.ServiceProvider.GetRequiredService<ScribeDbContext>();
+        var email = scope.ServiceProvider.GetRequiredService<IEmailService>();
+
+        var op = await db.Operations
+            .Include(o => o.Agent)
+            .Include(o => o.Steps).ThenInclude(s => s.AppAction)
+            .FirstOrDefaultAsync(o => o.Id == operationId, ct);
+
+        if (op is null) return;
+
         _logger.LogInformation("Starting operation '{Name}' on agent {Code}", op.Name, op.Agent.Code);
 
-        op.Status       = OperationStatus.Running;
-        op.StartedAt    = DateTime.UtcNow;
-        op.Agent.Status = AgentStatus.Active;
+        op.Status                   = OperationStatus.Running;
+        op.StartedAt                = DateTime.UtcNow;
+        op.Agent.Status             = AgentStatus.Active;
         op.Agent.CurrentOperationId = op.Id;
-        op.Agent.UpdatedAt = DateTime.UtcNow;
+        op.Agent.UpdatedAt          = DateTime.UtcNow;
 
         db.AgentLogs.Add(new AgentLog
         {
@@ -85,33 +100,36 @@ public class AgentOrchestratorService : BackgroundService
 
         await db.SaveChangesAsync(ct);
 
-        // Execute steps sequentially
         bool previousWasBlock = false;
 
         foreach (var step in op.Steps.OrderBy(s => s.OrderIndex))
         {
             if (ct.IsCancellationRequested) break;
 
-            // Re-check if operation was stopped externally
+            // Reload in case of external stop
             await db.Entry(op).ReloadAsync(ct);
             if (op.Status == OperationStatus.Stopped) break;
 
-            step.Status    = StepStatus.Running;
+            step.Status     = StepStatus.Running;
             step.ExecutedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
 
-            var result = await ExecuteStepAsync(step, op.Agent.Code, ct);
+            var result = await ExecuteStepWithPlaywrightAsync(op, step, ct);
 
             if (result.IsBlocked)
             {
                 await HandleBlockAsync(db, email, op, step, result, previousWasBlock, ct);
                 previousWasBlock = true;
+
+                // If two consecutive blocks → agent is now in Error, stop the operation
+                await db.Entry(op.Agent).ReloadAsync(ct);
+                if (op.Agent.Status == AgentStatus.Error) break;
             }
             else
             {
                 step.Status = result.Success ? StepStatus.Completed : StepStatus.Failed;
                 step.Result = result.Message;
-                op.Agent.ConsecutiveBlocks = 0; // reset on successful step
+                op.Agent.ConsecutiveBlocks = 0;
 
                 db.AgentLogs.Add(new AgentLog
                 {
@@ -126,11 +144,14 @@ public class AgentOrchestratorService : BackgroundService
             }
         }
 
-        // Finalise operation if not stopped
+        // Close Playwright context for this operation
+        await _playwright.CloseOperationContextAsync(op.AgentId, op.Id);
+
+        // Finalise operation
         await db.Entry(op).ReloadAsync(ct);
         if (op.Status == OperationStatus.Running)
         {
-            bool anyFail = op.Steps.Any(s => s.Status == StepStatus.Failed);
+            bool anyFail   = op.Steps.Any(s => s.Status == StepStatus.Failed);
             op.Status      = anyFail ? OperationStatus.Failed : OperationStatus.Completed;
             op.CompletedAt = DateTime.UtcNow;
 
@@ -142,7 +163,7 @@ public class AgentOrchestratorService : BackgroundService
             {
                 AgentId     = op.AgentId,
                 OperationId = op.Id,
-                Message     = $"Operazione '{op.Name}' terminata con stato: {op.Status}",
+                Message     = $"Operazione '{op.Name}' terminata: {op.Status}",
                 Level       = op.Status == OperationStatus.Completed ? LogLevel.Info : LogLevel.Warning
             });
 
@@ -152,16 +173,48 @@ public class AgentOrchestratorService : BackgroundService
         _logger.LogInformation("Operation '{Name}' finished with status {Status}", op.Name, op.Status);
     }
 
+    private async Task<StepExecutionResult> ExecuteStepWithPlaywrightAsync(
+        Operation op, OperationStep step, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(step.AppAction.TrainingPrompt))
+        {
+            _logger.LogWarning("No TrainingPrompt for action '{Action}' – skipping Playwright execution",
+                step.AppAction.Name);
+            return new StepExecutionResult
+            {
+                Success   = true,
+                IsBlocked = false,
+                Message   = $"Nessun training configurato per '{step.AppAction.Name}' – step saltato"
+            };
+        }
+
+        var result = await _playwright.ExecuteStepAsync(
+            agentId:          op.AgentId,
+            operationId:      op.Id,
+            actionName:       step.AppAction.Name,
+            trainingPromptJson: step.AppAction.TrainingPrompt,
+            inputDataJson:    step.InputData,
+            stepIndex:        step.OrderIndex,
+            ct:               ct);
+
+        return new StepExecutionResult
+        {
+            Success     = result.Result == PlaywrightStepResult.Ok,
+            IsBlocked   = result.Result == PlaywrightStepResult.Blocked,
+            Message     = result.Message,
+            PageContext  = result.PageContext
+        };
+    }
+
     private async Task HandleBlockAsync(
         ScribeDbContext db, IEmailService email,
         Operation op, OperationStep step, StepExecutionResult result,
         bool previousWasBlock, CancellationToken ct)
     {
-        // Re-load agent to get fresh ConsecutiveBlocks count
         await db.Entry(op.Agent).ReloadAsync(ct);
 
-        var blockCount  = await db.AgentBlocks.CountAsync(b => b.AgentId == op.AgentId, ct);
-        var blockCode   = $"{op.Agent.Code}-{(blockCount + 1):D3}";
+        var blockCount    = await db.AgentBlocks.CountAsync(b => b.AgentId == op.AgentId, ct);
+        var blockCode     = $"{op.Agent.Code}-{(blockCount + 1):D3}";
         var isConsecutive = previousWasBlock;
 
         step.Status    = StepStatus.Blocked;
@@ -184,7 +237,6 @@ public class AgentOrchestratorService : BackgroundService
 
         if (isConsecutive)
         {
-            // Two consecutive blocks → Error state
             op.Agent.Status             = AgentStatus.Error;
             op.Agent.ConsecutiveBlocks  = 2;
             op.Agent.UpdatedAt          = DateTime.UtcNow;
@@ -210,7 +262,7 @@ public class AgentOrchestratorService : BackgroundService
             {
                 AgentId     = op.AgentId,
                 OperationId = op.Id,
-                Message     = $"Blocco rilevato ({blockCode}): {result.Message}. Avanzamento al prossimo step.",
+                Message     = $"BLOCCO {blockCode}: {result.Message}. Avanzamento allo step successivo.",
                 Level       = LogLevel.Warning,
                 BlockCode   = blockCode
             });
@@ -218,7 +270,7 @@ public class AgentOrchestratorService : BackgroundService
 
         await db.SaveChangesAsync(ct);
 
-        // Send email alert (fire-and-forget, but log failure)
+        // Send email alert
         try
         {
             await email.SendBlockAlertAsync(
@@ -240,33 +292,4 @@ public class AgentOrchestratorService : BackgroundService
             _logger.LogError(ex, "Failed to send block alert email for {BlockCode}", blockCode);
         }
     }
-
-    /// <summary>
-    /// Stub executor – replace with real GPT-4o + RDP/VNC integration.
-    /// </summary>
-    private async Task<StepExecutionResult> ExecuteStepAsync(
-        OperationStep step, string agentCode, CancellationToken ct)
-    {
-        // Simulate execution delay
-        await Task.Delay(Random.Shared.Next(500, 2000), ct);
-
-        _logger.LogDebug("Agent {Code} executing step: {Action}", agentCode, step.AppAction.Name);
-
-        // TODO: integrate GPT-4o vision + RDP/VNC SendKeys here
-        // For now returns a successful result so the orchestrator flow can be tested end-to-end.
-        return new StepExecutionResult
-        {
-            Success     = true,
-            IsBlocked   = false,
-            Message     = $"Step '{step.AppAction.Name}' eseguito con successo (simulazione)"
-        };
-    }
-}
-
-public record StepExecutionResult
-{
-    public bool Success { get; init; }
-    public bool IsBlocked { get; init; }
-    public string? Message { get; init; }
-    public string? PageContext { get; init; }
 }
